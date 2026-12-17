@@ -1,0 +1,29 @@
+@startuml Guard_Component
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Component.puml
+
+title Component diagram — Guard Module (guard.psm1)
+
+LAYOUT_LEFT_RIGHT()
+
+Container_Boundary(guard_module, "Guard Module", "PowerShell 7") {
+    Component(orchestrator, "Orchestrator", "Запускает пайплайн: PiiRedactor → InjectionFilter → JudgePanel → AuditLogger")
+    Component(pii_redactor, "PiiRedactor", "Заменяет ИНН, СНИЛС, паспорт, email, телефон на [REDACTED]")
+    Component(injection_filter, "InjectionFilter", "Эвристический фильтр prompt-injection, порог 0.7")
+    Component(judge_panel, "JudgePanel", "Оценка: hallucination_rate, citation_accuracy, refusal_correctness")
+    Component(audit_logger, "AuditLogger", "NDJSON + hash-chain, ротация 90 дней")
+    Component(policy_store, "PolicyStore", "Загрузчик default-policy.json: пороги, feature flags")
+}
+
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для JudgePanel")
+
+Rel(orchestrator, pii_redactor, "Вызывает", "внутренний вызов")
+Rel(orchestrator, injection_filter, "Вызывает", "внутренний вызов")
+Rel(orchestrator, judge_panel, "Вызывает", "внутренний вызов")
+Rel(orchestrator, audit_logger, "Вызывает", "внутренний вызов")
+Rel(pii_redactor, policy_store, "Читает пороги", "JSON")
+Rel(injection_filter, policy_store, "Читает порог", "JSON")
+Rel(judge_panel, gigachat, "Оценка ответа", "HTTPS / REST API", "async-only")
+Rel(audit_logger, audit_logger, "Hash-chain", "SHA-256")
+
+@enduml

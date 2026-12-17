@@ -1,0 +1,24 @@
+@startuml Guard_Context
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Context.puml
+
+title Context diagram — Guard (runtime AI-governance)
+
+LAYOUT_LEFT_RIGHT()
+
+Person(user, "Пользователь / CI-пайплайн", "Отправляет промпты и получает результаты проверки compliance")
+Person(compliance, "Compliance-аудитор", "Анализирует audit-логи на соответствие 152-ФЗ")
+
+System_Ext(regulated_eval, "regulated-eval", "Статическая оценка LLM при деплое")
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для JudgePanel")
+
+System_Boundary(guard, "Guard System") {
+    System(guard_system, "Guard", "Runtime AI-governance: PII-redaction, injection filter, judge panel, audit")
+}
+
+Rel(user, guard_system, "Проверяет промпты и ответы", "HTTP / CLI")
+Rel(guard_system, regulated_eval, "Интеграция метрик", "API")
+Rel(guard_system, gigachat, "Оценка ответов", "HTTPS / REST API", "async-only")
+Rel(compliance, guard_system, "Читает audit-логи", "NDJSON export")
+
+@enduml

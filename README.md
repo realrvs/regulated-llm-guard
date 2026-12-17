@@ -50,9 +50,13 @@ $result | ConvertTo-Json -Depth 3
 
 ## Архитектура
 
-### Container Diagram
+Диаграммы C4 (3 уровня):
 
-![Guard Container](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Container.png)
+| Уровень | Диаграмма | Описание |
+|---|---|---|
+| Контекст (Level 1) | ![Контекст](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Context.png) | Система, внешние зависимости |
+| Контейнеры (Level 2) | ![Контейнеры](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Container.png) | HTTP-сервис, CLI, модуль, внешние API |
+| Компоненты (Level 3) | ![Компоненты](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Component.png) | Orchestrator, PiiRedactor, InjectionFilter, JudgePanel, AuditLogger |
 
 ## CLI
 
