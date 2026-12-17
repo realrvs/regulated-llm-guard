@@ -7,6 +7,8 @@
     Работает в двух режимах: HTTP-сервис (primary) и CLI (secondary).
 #>
 
+#Requires -Version 7.0
+
 $script:ModuleRoot = $PSScriptRoot
 
 # ============================================================
@@ -31,6 +33,9 @@ $Script:Config = @{
 
 $publicFunctions = Get-ChildItem -Path (Join-Path $script:ModuleRoot 'Public') -Filter '*.ps1' -Recurse
 $privateFunctions = Get-ChildItem -Path (Join-Path $script:ModuleRoot 'Private') -Filter '*.ps1' -Recurse
+
+# Sort to ensure deterministic order (Remove-OldAuditEntries before Write-AuditLog)
+$privateFunctions = $privateFunctions | Sort-Object Name
 
 foreach ($function in @($publicFunctions) + @($privateFunctions)) {
     try {

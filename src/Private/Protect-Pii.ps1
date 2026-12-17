@@ -21,21 +21,31 @@ function Protect-Pii {
 
     # --- SNILS: 123-456-789 00 — validated checksum ---
     $snilsPattern = '\b(\d{3})-(\d{3})-(\d{2})\s(\d{2})\b'
+    $snilsIndex = 0
+    $snilsPlaceholders = @{}
+
     while ($result -match $snilsPattern) {
         $fullMatch = $Matches[0]
         $body = $Matches[1] + $Matches[2] + $Matches[3]
         $checkDigit = [int]$Matches[4]
+
         if (Validate-SnilsChecksum $body $checkDigit) {
             $result = $result -replace [regex]::Escape($fullMatch), '[REDACTED]'
             $piiFound = $true
         }
         else {
-            # Replace match temporarily to continue scanning
-            $result = $result -replace [regex]::Escape($fullMatch), 'SNILS_SKIP'
+            # Save original value and use a unique placeholder
+            $placeholder = '__SNILS_SKIP_' + $snilsIndex + '__'
+            $snilsPlaceholders[$placeholder] = $fullMatch
+            $result = $result -replace [regex]::Escape($fullMatch), $placeholder
+            $snilsIndex++
         }
     }
-    # Restore skipped matches
-    $result = $result -replace 'SNILS_SKIP', $snilsPattern
+
+    # Restore skipped SNILS values with originals (not regex patterns)
+    foreach ($key in $snilsPlaceholders.Keys) {
+        $result = $result -replace [regex]::Escape($key), $snilsPlaceholders[$key]
+    }
 
     # --- INN: 10 or 12 digits with Luhn validation ---
     $innMatches = [regex]::Matches($result, '\b\d{10,12}\b')
