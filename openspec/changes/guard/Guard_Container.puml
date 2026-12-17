@@ -1,0 +1,32 @@
+@startuml Guard_Container
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+title Container diagram — Guard (runtime AI-governance)
+
+LAYOUT_LEFT_RIGHT()
+
+Person(user, "Пользователь / CI-пайплайн", "Отправляет промпты и получает результаты проверки compliance")
+
+System_Boundary(guard, "Guard System") {
+    Container(http_service, "HTTP-сервис", "PowerShell 7", "Primary artifact — принимает запросы /check, /policy, /report")
+    Container(cli, "CLI-обёртка (guard.ps1)", "PowerShell 7", "Локальное использование: online (к HTTP-сервису) или offline (к модулю напрямую)")
+    Container(module, "Guard Module (guard.psm1)", "PowerShell 7", "Ядро системы: Orchestrator, PiiRedactor, InjectionFilter, JudgePanel, AuditLogger")
+    Container(policy_store, "PolicyStore", "JSON config", "Хранит политику, пороги, feature flags")
+    ContainerDb(audit_log, "Audit Log", "NDJSON", "Tamper-evident журнал проверок с hash-chain, ротация 90 дней")
+}
+
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для JudgePanel")
+
+Rel(user, http_service, "HTTP POST /check, GET /policy", "JWT bearer")
+Rel(user, cli, "Локальный вызов", "PowerShell")
+Rel(cli, http_service, "Online-режим", "HTTP POST /check")
+Rel(cli, module, "Offline-режим", "Import-Module")
+
+Rel(http_service, module, "Вызывает", "внутренний вызов")
+Rel(module, policy_store, "Читает", "JSON")
+Rel(module, audit_log, "Пишет", "NDJSON append")
+
+Rel(module, gigachat, "Оценка ответа (hallucination, citation, refusal)", "HTTPS / REST API", "async-only")
+
+@enduml
