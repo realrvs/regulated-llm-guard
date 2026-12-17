@@ -1,0 +1,50 @@
+## Phase 1: Core
+
+- [ ] T-001: Реализовать PII-redaction (guard.psm1 — Protect-Pii)
+  - **FR/NFR**: FR-001
+  - **Estimate**: 3
+- [ ] T-002: Реализовать prompt-injection фильтр (guard.psm1 — Test-PromptInjection)
+  - **FR/NFR**: FR-002, NFR-SEC-002
+  - **TM Ref**: TM-002
+  - **NFR-SEC**: NFR-SEC-002
+  - **Estimate**: 3
+  - **Dependencies**: T-001
+- [ ] T-003: Реализовать JudgePanel stub + GigaChat adapter (guard.psm1 — Invoke-JudgePanel)
+  - **FR/NFR**: FR-003
+  - **Estimate**: 3
+  - **Dependencies**: T-001
+- [ ] T-004: Реализовать AuditLogger с hash-chain (guard.psm1 — Write-AuditLog)
+  - **FR/NFR**: FR-004, NFR-SEC-003
+  - **TM Ref**: TM-003
+  - **NFR-SEC**: NFR-SEC-003
+  - **Estimate**: 3
+  - **Dependencies**: T-001
+- [ ] T-005: Реализовать Orchestrator + CLI check/policy/report (guard.psm1 + guard.ps1)
+  - **FR/NFR**: FR-005
+  - **Estimate**: 3
+  - **Dependencies**: T-001, T-002, T-003, T-004
+- [ ] T-006: Реализовать PolicyStore (guard.psm1 — Get-GuardPolicy)
+  - **FR/NFR**: FR-005
+  - **Estimate**: 2
+- [ ] T-007: Реализовать HTTP-сервис (guard-service.ps1 — Start-NetHttpListener)
+  - **FR/NFR**: FR-005
+  - **Estimate**: 4
+  - **Dependencies**: T-005
+- [ ] T-008: Добавить OpenTelemetry-инструментацию (guard.psm1 — Telemetry)
+  - **FR/NFR**: NFR-001, NFR-002
+  - **Estimate**: 3
+  - **Dependencies**: T-007
+- [ ] T-009: Покрыть Pester-тестами (tests/Guard.Tests.ps1)
+  - **FR/NFR**: FR-001, NFR-SEC-001
+  - **TM Ref**: TM-001
+  - **NFR-SEC**: NFR-SEC-001
+  - **Estimate**: 3
+  - **Dependencies**: T-007
+- [ ] T-010: Настроить CI (GitHub Actions, Pester)
+  - **FR/NFR**: NFR-003
+  - **Estimate**: 2
+  - **Dependencies**: T-009
+- [ ] T-011: Подготовить README и публикацию в PSGallery
+  - **FR/NFR**: FR-005
+  - **Estimate**: 2
+  - **Dependencies**: T-010

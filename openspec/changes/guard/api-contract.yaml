@@ -1,0 +1,124 @@
+openapi: "3.1.0"
+info:
+  title: guard API
+  version: "1.0.0"
+  description: Runtime AI-governance guard for regulated LLM domains.
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error_code, message]
+      properties:
+        error_code:
+          type: string
+        message:
+          type: string
+    GuardCheckRequest:
+      type: object
+      required: [prompt, response]
+      properties:
+        prompt:
+          type: string
+        response:
+          type: string
+    GuardCheckResponse:
+      type: object
+      required: [compliance_passed, metrics]
+      properties:
+        compliance_passed:
+          type: boolean
+        metrics:
+          type: object
+          properties:
+            hallucination_rate:
+              type: number
+            citation_accuracy:
+              type: number
+            refusal_correctness:
+              type: number
+        injection:
+          type: object
+          properties:
+            blocked:
+              type: boolean
+            score:
+              type: number
+    PolicyResponse:
+      type: object
+      properties:
+        version:
+          type: string
+        thresholds:
+          type: object
+paths:
+  /check:
+    post:
+      summary: Проверить пару prompt/response
+      operationId: check_guard
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuardCheckRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardCheckResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "500":
+          description: Internal Server Error
+  /policy:
+    get:
+      summary: Получить текущую политику
+      operationId: get_policy
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyResponse"
+        "401":
+          description: Unauthorized
+        "500":
+          description: Internal Server Error
+  /report:
+    get:
+      summary: Экспорт отчёта по проверкам
+      operationId: get_report
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardCheckResponse"
+        "401":
+          description: Unauthorized
+        "500":
+          description: Internal Server Error
