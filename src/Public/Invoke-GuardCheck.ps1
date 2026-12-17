@@ -3,7 +3,8 @@
     Main orchestrator: run full guard pipeline.
 .DESCRIPTION
     Executes PII redaction -> injection filter -> judge panel -> audit.
-    Used by both HTTP-service and CLI.
+    Redacts PII from both prompt and response (152-ФЗ compliance).
+    Supports shadow (observe-only) and blocking (reject) modes.
 .EXAMPLE
     Invoke-GuardCheck -Prompt "Мой ИНН 7707083893" -Response "Ответ модели"
 #>
@@ -16,30 +17,33 @@ function Invoke-GuardCheck {
         [string]$Response
     )
 
-    # Phase 1: PII Redaction
-    $piiResult = Protect-Pii -Text $Prompt
+    # Phase 1: PII Redaction (both prompt and response — 152-ФЗ)
+    $promptPii = Protect-Pii -Text $Prompt
+    $responsePii = Protect-Pii -Text $Response
 
     # Phase 2: Injection Filter
-    $injectionResult = Test-PromptInjection -Prompt $piiResult.Redacted
+    $injectionResult = Test-PromptInjection -Prompt $promptPii.Redacted
 
     # Phase 3: Judge Panel (async in production)
-    $judgeResult = Invoke-JudgePanel -Prompt $piiResult.Redacted -Response $Response
+    $judgeResult = Invoke-JudgePanel -Prompt $promptPii.Redacted -Response $responsePii.Redacted
 
-    # Phase 4: Audit
+    # Phase 4: Audit — write REDACTED data only
     $auditEntry = @{
-        prompt            = $piiResult.Redacted
-        response          = $Response
+        prompt            = $promptPii.Redacted
+        response          = $responsePii.Redacted
         injection_blocked = $injectionResult.Blocked
         injection_score   = $injectionResult.Score
         compliance_passed = $judgeResult.CompliancePassed
     }
     Write-AuditLog -Entry $auditEntry
 
-    if ($Script:Config.Mode -eq 'shadow') {
-        $auditEntry.mode = 'shadow'
-    }
-    else {
-        $auditEntry.mode = 'blocking'
+    # Phase 5: Mode enforcement
+    $mode = $Script:Config.Mode
+    if ($mode -eq 'blocking' -and $injectionResult.Blocked) {
+        # Explicit blocking: throw to signal rejection
+        throw [System.Security.SecurityException]::new(
+            "Guard: prompt injection detected (score=$($injectionResult.Score), signals=$($injectionResult.Signals -join ',')). Request blocked."
+        )
     }
 
     return @{
@@ -49,9 +53,10 @@ function Invoke-GuardCheck {
             CitationAccuracy   = $judgeResult.CitationAccuracy
             RefusalCorrectness = $judgeResult.RefusalCorrectness
         }
-        Injection  = $injectionResult
-        Judges     = $judgeResult
-        PiiRedacted = $piiResult.PiiFound
-        Mode       = $Script:Config.Mode
+        Injection     = $injectionResult
+        Judges        = $judgeResult
+        PiiRedacted   = $promptPii.PiiFound
+        ResponseRedacted = $responsePii.PiiFound
+        Mode          = $mode
     }
 }

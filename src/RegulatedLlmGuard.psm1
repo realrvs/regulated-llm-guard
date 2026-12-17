@@ -14,11 +14,15 @@ $script:ModuleRoot = $PSScriptRoot
 # ============================================================
 
 $Script:Config = @{
-    JudgeProvider    = 'stub'
+    JudgeProvider      = 'stub'
     InjectionThreshold = 0.7
     AuditRetentionDays = 90
-    AuditLogPath     = Join-Path $env:TEMP 'guard-audit.ndjson'
-    Mode             = 'shadow'
+    AuditLogPath       = Join-Path $env:TEMP 'guard-audit.ndjson'
+    Mode               = 'shadow'
+    # GigaChat settings
+    GigaChatApiKey     = $null
+    GigaChatModel      = 'gigachat'
+    GigaChatJudgeUrl   = 'https://gigachat.devices.sberbank.ru/api/v1/chat/completions'
 }
 
 # ============================================================

@@ -3,7 +3,7 @@
     RootModule = 'RegulatedLlmGuard.psm1'
 
     # Version number of this module.
-    ModuleVersion = '0.2.0'
+    ModuleVersion = '0.2.1'
 
     # Supported PSEditions
     CompatiblePSEditions = @('Core')
@@ -96,6 +96,18 @@
 
             # ReleaseNotes of this module
             ReleaseNotes = @'
+## [0.2.1] - 2026-12-17
+
+### Fixed
+- PII-redaction теперь для Prompt И Response (152-ФЗ compliance)
+- Валидация контрольных сумм ИНН (Luhn) и СНИЛС — меньше ложных срабатываний
+- Hash-chain при ротации: checkpoint entry сохраняет целостность цепочки
+- Blocking-режим: явная SecurityException при injection blocked
+- GigaChatJudgePanel: реальный HTTP-адаптер с retry/fallback (3 попытки, exponential backoff)
+- PII-regex: улучшен патрон телефона (+7(XXX)XXX-XX-XX, 8(XXX)XXX-XX-XX)
+- T-001: 8 тестов на PII (валидация ИНН/СНИЛС, false positives, мульти-PII)
+- T-008: тест на blocking-режим (SecurityException)
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

@@ -35,6 +35,7 @@ $result | ConvertTo-Json -Depth 3
     "CompliancePassed": true
   },
   "PiiRedacted": true,
+  "ResponseRedacted": false,
   "Mode": "shadow"
 }
 ```
@@ -43,10 +44,10 @@ $result | ConvertTo-Json -Depth 3
 
 | Компонент | Описание |
 |-----------|----------|
-| **PII-Redaction** | Замена ИНН, СНИЛС, паспорта РФ, email, телефона на `[REDACTED]` |
+| **PII-Redaction** | Валидированная замена ИНН (Luhn), СНИЛС (checksum), паспорта, email, телефона на `[REDACTED]`. Prompt + Response. |
 | **Injection Filter** | Эвристический фильтр prompt-injection с порогом 0.7 |
-| **Judge Panel** | Оценка ответа (hallucination, citation, refusal); stub для тестов, GigaChat для продакшена |
-| **Audit Logger** | Tamper-evident NDJSON с hash-chain, ротация 90 дней |
+| **Judge Panel** | Stub для тестов; GigaChat с retry/fallback для продакшена |
+| **Audit Logger** | Tamper-evident NDJSON с hash-chain + checkpoint при ротации |
 
 ## Архитектура
 
@@ -57,6 +58,14 @@ $result | ConvertTo-Json -Depth 3
 | Контекст (Level 1) | ![Контекст](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Context.png) | Система, внешние зависимости |
 | Контейнеры (Level 2) | ![Контейнеры](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Container.png) | HTTP-сервис, CLI, модуль, внешние API |
 | Компоненты (Level 3) | ![Компоненты](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Component.png) | Orchestrator, PiiRedactor, InjectionFilter, JudgePanel, AuditLogger |
+
+## Режимы работы
+
+| Режим | Поведение |
+|-------|----------|
+| `shadow` (по умолчанию) | Наблюдение: guard логирует, не блокируя запросы |
+| `blocking` | Блокировка: при injection blocked → `SecurityException` |
+| `disabled` | Guard отключён |
 
 ## CLI
 
@@ -70,6 +79,18 @@ $result | ConvertTo-Json -Depth 3
 # Экспорт отчёта (требует online-сервис)
 ./guard.ps1 report -ServiceUrl http://localhost:5000
 ```
+
+## HTTP-сервис
+
+```powershell
+# Запуск минимального HTTP-сервиса
+./src/Service/Start-GuardService.ps1 -Port 5000
+```
+
+Эндпоинты:
+- `POST /check` — проверка пары prompt/response
+- `GET /policy` — текущая политика
+- `GET /report` — отчёт
 
 ## OpenSpec
 

@@ -1,5 +1,5 @@
 {
-    "version": "0.2.0",
+    "version": "0.2.1",
     "thresholds": {
         "injection": 0.7,
         "hallucination_rate": 0.1,
@@ -8,12 +8,18 @@
     },
     "features": {
         "pii_redaction": true,
+        "response_redaction": true,
         "injection_filter": true,
         "judge_panel": true,
         "audit": true
     },
     "mode": "shadow",
     "judge_provider": "stub",
+    "gigachat": {
+        "api_key": null,
+        "model": "gigachat",
+        "judge_url": "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
+    },
     "audit_retention_days": 90,
     "feature_flags": {
         "guard.pii.block": false,
