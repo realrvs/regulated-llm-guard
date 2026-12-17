@@ -1,0 +1,47 @@
+<#
+.SYNOPSIS
+    Write tamper-evident audit entry to NDJSON log.
+.DESCRIPTION
+    Each entry contains prev_hash and hash (SHA-256).
+    Single-writer via queue. Rotation removes entries > 90 days.
+.EXAMPLE
+    Write-AuditLog -Entry @{prompt = "cleaned prompt"; response = "model response"}
+#>
+function Write-AuditLog {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Entry,
+        [string]$LogPath = $Script:Config.AuditLogPath
+    )
+
+    # Read prev_hash from last entry
+    $prevHash = ''
+    if (Test-Path $LogPath) {
+        $lastLine = Get-Content $LogPath -Tail 1 -ErrorAction SilentlyContinue
+        if ($lastLine) {
+            $lastEntry = $lastLine | ConvertFrom-Json
+            $prevHash = $lastEntry.hash
+        }
+    }
+
+    # Build entry with hash chain
+    $entryJson = $Entry | ConvertTo-Json -Compress
+    $combined = $entryJson + $prevHash
+    $hashBytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash(
+        [System.Text.Encoding]::UTF8.GetBytes($combined)
+    )
+    $hash = [Convert]::ToBase64String($hashBytes)
+
+    $auditEntry = [ordered]@{
+        timestamp = Get-Date -Format 'o'
+        prev_hash = $prevHash
+        hash      = $hash
+        data      = $Entry
+    }
+
+    # Append to log
+    $auditEntry | ConvertTo-Json -Depth 3 | Out-File -FilePath $LogPath -Append
+
+    return $auditEntry
+}

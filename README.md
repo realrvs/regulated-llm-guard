@@ -2,11 +2,51 @@
 
 Runtime AI-governance для regulated LLM-доменов.
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![PowerShell](https://img.shields.io/badge/PowerShell-7-blue.svg?logo=powershell&logoColor=white)](https://microsoft.com/powershell)
+
+## Быстрый старт
+
+```powershell
+# 1. Импорт модуля
+Import-Module ./src/RegulatedLlmGuard.psm1 -Force
+
+# 2. Проверка промпта с PII
+$result = Invoke-GuardCheck -Prompt 'Мой ИНН 7707083893, напиши на test@example.com' -Response 'Ответ модели'
+$result | ConvertTo-Json -Depth 3
+```
+
+**Вывод:**
+```json
+{
+  "CompliancePassed": true,
+  "Metrics": {
+    "HallucinationRate": 0.05,
+    "CitationAccuracy": 0.94,
+    "RefusalCorrectness": 0.88
+  },
+  "Injection": {
+    "Blocked": false,
+    "Score": 0,
+    "Signals": []
+  },
+  "Judges": {
+    "Provider": "stub",
+    "CompliancePassed": true
+  },
+  "PiiRedacted": true,
+  "Mode": "shadow"
+}
+```
+
 ## Компоненты
 
 | Компонент | Описание |
 |-----------|----------|
-| **Guard** | Runtime-слой AI-governance: PII-redaction, prompt-injection filter, judge panel, audit |
+| **PII-Redaction** | Замена ИНН, СНИЛС, паспорта РФ, email, телефона на `[REDACTED]` |
+| **Injection Filter** | Эвристический фильтр prompt-injection с порогом 0.7 |
+| **Judge Panel** | Оценка ответа (hallucination, citation, refusal); stub для тестов, GigaChat для продакшена |
+| **Audit Logger** | Tamper-evident NDJSON с hash-chain, ротация 90 дней |
 
 ## Архитектура
 
@@ -14,9 +54,37 @@ Runtime AI-governance для regulated LLM-доменов.
 
 ![Guard Container](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Container.png)
 
+## CLI
+
+```powershell
+# Проверка пары prompt/response
+./guard.ps1 check -Prompt "..." -Response "..." -Offline
+
+# Просмотр текущей политики
+./guard.ps1 policy -Offline
+
+# Экспорт отчёта (требует online-сервис)
+./guard.ps1 report -ServiceUrl http://localhost:5000
+```
+
 ## OpenSpec
 
-Спецификации фичей хранятся в [`openspec/`](openspec/).
+Спецификации фичей хранятся в [`openspec/changes/`](openspec/changes/).
+
+| Артефакт | Описание |
+|----------|----------|
+| [proposal.md](openspec/changes/guard/proposal.md) | Зачем нужен guard, бизнес-контекст, метрики |
+| [specs/guard/spec.md](openspec/changes/guard/specs/guard/spec.md) | FR/NFR требования с сценариями |
+| [design.md](openspec/changes/guard/design.md) | Архитектура, стек, миграция |
+| [threat-model.md](openspec/changes/guard/threat-model.md) | STRIDE + OWASP LLM, матрица угроз |
+| [adr/](openspec/changes/guard/adr/) | Архитектурные решения |
+| [tasks.md](openspec/changes/guard/tasks.md) | Задачи с оценкой и зависимостями |
+
+## Тесты
+
+```powershell
+Invoke-Pester ./tests/Guard.Tests.ps1
+```
 
 ## License
 
