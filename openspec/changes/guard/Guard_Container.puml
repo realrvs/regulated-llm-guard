@@ -1,6 +1,6 @@
 @startuml Guard_Container
 
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Container.puml
 
 title Container diagram — Guard (runtime AI-governance)
 

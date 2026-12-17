@@ -20,4 +20,4 @@ Runtime AI-governance для regulated LLM-доменов.
 
 ## License
 
-Internal
+MIT — см. [LICENSE](LICENSE).
