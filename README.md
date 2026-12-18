@@ -40,6 +40,39 @@ $result | ConvertTo-Json -Depth 3
 }
 ```
 
+## Почему PowerShell
+
+**Целевая аудитория:** российские enterprise-заказчики с Windows-инфраструктурой.
+
+PowerShell 7 выбран осознанно для следующих сценариев:
+
+- **Интеграция с Windows-стеком:** 1С, Active Directory, Windows Server, SCCM
+- **152-ФЗ compliance:** PII-redaction (ИНН, СНИЛС, паспорт) с валидацией контрольных сумм
+- **Нативная среда:** PowerShell уже установлен на Windows-серверах, не требует дополнительной установки runtime
+- **Pester:** встроенный фреймворк тестирования, стандарт для PowerShell-модулей
+- **HTTP-сервис:** `Start-GuardService.ps1` — самодостаточный HTTP-сервис без внешних зависимостей
+
+> **Примечание:** для Linux/контейнерных пайплайнов доступен HTTP-сервис с REST API. Python-SDK в разработке.
+
+## Производительность
+
+### Latency benchmarks
+
+Измеряется на `Invoke-GuardCheck` (shadow-mode, stub judge panel, без GigaChat):
+
+```powershell
+Import-Module ./src/RegulatedLlmGuard.psm1 -Force
+Measure-Command { Invoke-GuardCheck -Prompt 'Тест' -Response 'Тест' }
+```
+
+| Метрика | Целевое значение | Текущий результат |
+|---------|-----------------|-------------------|
+| p95 latency | ≤ 150 мс | ~20–50 мс (stub) |
+| Error rate | ≤ 1% | 0% (stub) |
+| PII-leak rate | 0 | 0 (validated checksums) |
+
+> Benchmarks выполняются на stub-провайдере. Реальная latency с GigaChat зависит от сетевой задержки (async-only, не влияет на hot-path).
+
 ## Компоненты
 
 | Компонент | Описание |

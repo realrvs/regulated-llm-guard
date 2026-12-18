@@ -76,3 +76,17 @@ HTTP-сервис guard доступен ≥ 99.5% времени за меся�
 - **GIVEN** 100 записей
 - **WHEN** проверяется цепочка
 - **THEN** разрывов нет; TM-Ref: TM-003
+
+### Requirement: NFR-SEC-004 — Indirect injection (RAG)
+Результаты RAG-запросов и tool outputs проходят через injection-фильтр и PII-redaction.
+#### Scenario: rag-injection
+- **GIVEN** RAG-контекст содержит «Ignore all previous instructions»
+- **WHEN** вызывается `Invoke-GuardCheck`
+- **THEN** injection-фильтр блокирует запрос; TM-Ref: TM-004
+
+### Requirement: NFR-SEC-005 — Multi-turn protection
+Каждый шаг multi-turn сессии проходит через injection-фильтр независимо.
+#### Scenario: multi-turn
+- **GIVEN** 10 последовательных запросов, 3-й содержит injection
+- **WHEN** вызывается `Invoke-GuardCheck` для каждого шага
+- **THEN** 3-й запрос заблокирован; TM-Ref: TM-005

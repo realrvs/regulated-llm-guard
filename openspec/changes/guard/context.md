@@ -7,7 +7,7 @@
 ## Threat Model
 - **Методология:** STRIDE + OWASP LLM
 - **Обоснование:** ai непусто и есть PII/регуляторика
-- **Ключевые угрозы:** TM-001 (High), TM-002 (High), TM-003 (Medium)
+- **Ключевые угрозы:** TM-001 (High), TM-002 (High), TM-003 (Medium), TM-004 (High, indirect injection), TM-005 (Medium, multi-turn), TM-006 (High, tool output poisoning)
 
 ## Принятые ADR
 - ADR-001: Hash-chain аудит (Proposed) — связан с TM-003

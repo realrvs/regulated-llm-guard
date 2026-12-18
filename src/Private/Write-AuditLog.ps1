@@ -22,8 +22,14 @@ function Write-AuditLog {
     if (Test-Path $LogPath) {
         $lastLine = Get-Content $LogPath -Tail 1 -ErrorAction SilentlyContinue
         if ($lastLine) {
-            $lastEntry = $lastLine | ConvertFrom-Json
-            $prevHash = $lastEntry.hash
+            try {
+                $lastEntry = $lastLine | ConvertFrom-Json
+                $prevHash = $lastEntry.hash
+            }
+            catch {
+                # Skip checkpoint or malformed lines
+                $prevHash = ''
+            }
         }
     }
 

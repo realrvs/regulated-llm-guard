@@ -23,10 +23,19 @@ function Remove-OldAuditEntries {
     $keptLines = @()
 
     foreach ($line in $lines) {
-        $entry = $line | ConvertFrom-Json
-        $entryTime = [DateTime]::Parse($entry.timestamp)
-        if ($entryTime -gt $cutoff) {
-            $keptLines += $line
+        try {
+            $entry = $line | ConvertFrom-Json
+            # Skip checkpoint entries (they have no timestamp in data)
+            if ($entry.data.checkpoint) { continue }
+
+            $entryTime = [DateTime]::Parse($entry.timestamp)
+            if ($entryTime -gt $cutoff) {
+                $keptLines += $line
+            }
+        }
+        catch {
+            # Skip malformed lines
+            continue
         }
     }
 

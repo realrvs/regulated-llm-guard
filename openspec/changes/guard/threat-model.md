@@ -52,6 +52,9 @@ flowchart TD
 | TM-001 | LLM02 / I | PII Disclosure | prompt | PII | TB-01 | High | redaction + PII filter | NFR-SEC-001 |
 | TM-002 | LLM01 / S | Prompt Injection | user input | Orchestrator | TB-01 | High | эвристики + порог 0.7 | NFR-SEC-002 |
 | TM-003 | LLM10 / T | Audit Tampering | log write | Audit log | TB-03 | Medium | hash-chain + ротация | NFR-SEC-003 |
+| TM-004 | LLM06 / I | Indirect Injection (RAG) | RAG-контекст | LLM output | TB-02 | High | JudgePanel оценка + citation_accuracy | NFR-SEC-002 |
+| TM-005 | LLM09 / I | Multi-turn Accumulation | последовательные запросы | Session context | TB-01 | Medium | injection-фильтр на каждом шаге | NFR-SEC-002 |
+| TM-006 | LLM07 / I | Tool Output Poisoning | output от внешних API | Orchestrator | TB-02 | High | PII-redaction + injection-фильтр на output | NFR-SEC-001 |
 
 ## 6. Требования безопасности (→ в spec.md и design.md)
 | Requirement | Описание | Покрывает TM | Метрика / verify |

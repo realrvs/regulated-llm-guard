@@ -73,12 +73,18 @@ function Protect-Pii {
         $piiFound = $true
     }
 
-    # --- Phone: +7(XXX)XXX-XX-XX or +7 XXX XXX-XX-XX or 8(XXX)XXX-XX-XX ---
-    $phonePattern = '\b(?:\+7|8)\s?\(?\d{3}\)?\s?\d{3}[-]?\d{2}[-]?\d{2}\b'
-    $phoneMatches = [regex]::Matches($result, $phonePattern)
-    foreach ($match in $phoneMatches) {
-        $result = $result -replace [regex]::Escape($match.Value), '[REDACTED]'
-        $piiFound = $true
+    # --- Phone: +7(XXX)XXX-XX-XX or +7 XXX XXX-XX-XX or 8(XXX)XXX-XX-XX or +7XXXXXXXXXX ---
+    $phonePatterns = @(
+        '\b\+7\s?\(?\d{3}\)?\s?\d{3}[-]?\d{2}[-]?\d{2}\b',
+        '\b8\s?\(?\d{3}\)?\s?\d{3}[-]?\d{2}[-]?\d{2}\b',
+        '\b\+7\d{10}\b'
+    )
+    foreach ($phonePattern in $phonePatterns) {
+        $phoneMatches = [regex]::Matches($result, $phonePattern)
+        foreach ($match in $phoneMatches) {
+            $result = $result -replace [regex]::Escape($match.Value), '[REDACTED]'
+            $piiFound = $true
+        }
     }
 
     return @{
