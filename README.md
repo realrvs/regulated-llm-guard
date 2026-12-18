@@ -78,7 +78,7 @@ Measure-Command { Invoke-GuardCheck -Prompt 'Тест' -Response 'Тест' }
 | Компонент | Описание |
 |-----------|----------|
 | **PII-Redaction** | Валидированная замена ИНН (Luhn), СНИЛС (checksum), паспорта, email, телефона на `[REDACTED]`. Prompt + Response. |
-| **Injection Filter** | Эвристический фильтр prompt-injection с порогом 0.7 |
+| **Injection Filter** | Two-stage detection: Stage 1 (regex, hot-path <1ms) + Stage 2 (LLM judge, async). Покрывает paraphrase, obfuscation, indirect injection. |
 | **Judge Panel** | Stub для тестов; GigaChat с retry/fallback для продакшена |
 | **Audit Logger** | Tamper-evident NDJSON с hash-chain + checkpoint при ротации |
 

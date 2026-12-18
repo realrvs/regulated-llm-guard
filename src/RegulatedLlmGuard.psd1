@@ -3,7 +3,7 @@
     RootModule = 'RegulatedLlmGuard.psm1'
 
     # Version number of this module.
-    ModuleVersion = '0.2.1'
+    ModuleVersion = '0.3.0'
 
     # Supported PSEditions
     CompatiblePSEditions = @('Core')
@@ -96,34 +96,37 @@
 
             # ReleaseNotes of this module
             ReleaseNotes = @'
+## [0.3.0] - 2026-12-18
+
+### Added
+- **Two-stage injection detection:** Stage 1 (regex, hot-path <1ms) + Stage 2 (LLM judge, async)
+- `Test-TwoStageInjection`: orchestrates two-stage flow
+- `Invoke-GigaChatInjectionJudgePanel`: LLM-based semantic injection analysis
+- `Invoke-StubInjectionJudgePanel`: stub for testing Stage 2
+- Benchmark dataset: 20 injection + 20 clean prompts (EN + RU)
+- Benchmark runner: ASR/FPR metrics, stage breakdown, language breakdown
+
+### Changed
+- `Invoke-GuardCheck`: uses two-stage detection instead of single heuristic
+- Updated C4 Component diagram: shows two-stage injection flow
+- Updated threat model: documents two-stage architecture
+- Updated spec: FR-002 describes two-stage detection
+
+### Fixed
+- Expanded regex patterns (16 EN + 15 RU patterns)
+- Benchmark script: two-stage reporting, stage breakdown
+
 ## [0.2.1] - 2026-12-17
 
 ### Fixed
 - PII-redaction теперь для Prompt И Response (152-ФЗ compliance)
-- Валидация контрольных сумм ИНН (Luhn) и СНИЛС — меньше ложных срабатываний
+- Валидация ИНН (Luhn) и СНИЛС (checksum) — меньше ложных срабатываний
 - Hash-chain при ротации: checkpoint entry сохраняет целостность цепочки
 - Blocking-режим: явная SecurityException при injection blocked
 - GigaChatJudgePanel: реальный HTTP-адаптер с retry/fallback (3 попытки, exponential backoff)
 - PII-regex: улучшен патрон телефона (+7(XXX)XXX-XX-XX, 8(XXX)XXX-XX-XX)
-- T-001: 8 тестов на PII (валидация ИНН/СНИЛС, false positives, мульти-PII)
-- T-008: тест на blocking-режим (SecurityException)
-
-## [0.2.0] - 2026-12-17
-
-### Added
-- Working MVP: PII-redaction, prompt-injection filter, judge panel stub, audit logger
-- PowerShell module structure: src/Public, src/Private, tests/
-- CLI wrapper: guard.ps1 (check, policy, report commands)
-- C4 Container Diagram with CI rendering
-- MIT License, CHANGELOG
-- OpenSpec specification: proposal, design, threat-model, ADR, API contract
-
-## [0.1.0] - 2026-12-17
-
-### Added
-- OpenSpec specification scaffolding
-- Skeleton guard.psm1 in openspec/changes/guard/
-- CI workflow for C4 diagram rendering
+- HTTP-сервис: Start-GuardService.ps1 (/check, /policy, /report)
+- Тесты: 17 тестов (PII валидация, false positives, blocking, hash-chain rotation)
 '@
         }
     }

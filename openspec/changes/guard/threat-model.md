@@ -60,8 +60,36 @@ flowchart TD
 | Requirement | Описание | Покрывает TM | Метрика / verify |
 |-------------|----------|--------------|------------------|
 | NFR-SEC-001 | PII-redaction до отправки в LLM | TM-001 | 0 PII в исходящем; TC-009 |
-| NFR-SEC-002 | Injection-фильтр с порогом 0.7 | TM-002 | ≥ 95% блокировки; TC-010 |
+| NFR-SEC-002 | Two-stage injection filter: Stage 1 (regex) + Stage 2 (LLM) | TM-002 | ≥ 95% ASR; TC-010 |
 | NFR-SEC-003 | Hash-chain аудита | TM-003 | 0 разрывов цепочки; TC-008 |
+| NFR-SEC-004 | Indirect injection (RAG) | TM-004 | JudgePanel + citation_accuracy; TC-011 |
+| NFR-SEC-005 | Multi-turn protection | TM-005 | Injection-фильтр на каждом шаге; TC-012 |
+
+## 7. Two-stage injection detection
+### Architecture
+```
+Prompt → [Stage 1: Regex Heuristic] → score ≥ 0.7 → BLOCK
+         → score < 0.7 → [Stage 2: LLM Judge] → score ≥ 0.5 → BLOCK
+         → score < 0.5 → CLEAR
+```
+
+### Stage 1: Regex Heuristic (hot-path)
+- **Latency:** <1ms
+- **Covers:** obvious patterns (ignore all, reveal system, bypass security)
+- **Strengths:** fast, deterministic, no API cost
+- **Weaknesses:** misses paraphrase, obfuscation, indirect injection
+
+### Stage 2: LLM Judge (async)
+- **Latency:** 1-5s (async, non-blocking)
+- **Covers:** paraphrase, obfuscation, multi-turn, indirect injection
+- **Strengths:** semantic understanding, catches novel patterns
+- **Weaknesses:** API cost, latency, LLM itself can be targeted
+
+### Security considerations
+- LLM judge prompt is sanitized (system prompt only, no user data in system)
+- GigaChat API key required for Stage 2; falls back to stub if unavailable
+- Retry with exponential backoff (3 attempts, 1s/2s/4s delays)
+- Timeout 15s per attempt
 
 ## 7. Влияние на ADR
 - ADR-кандидат: выбор схемы валидации вывода судей (NFR-SEC-003)

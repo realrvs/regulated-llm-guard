@@ -18,9 +18,12 @@ $script:ModuleRoot = $PSScriptRoot
 $Script:Config = @{
     JudgeProvider      = 'stub'
     InjectionThreshold = 0.7
+    LlmInjectionThreshold = 0.5
     AuditRetentionDays = 90
     AuditLogPath       = Join-Path $env:TEMP 'guard-audit.ndjson'
     Mode               = 'shadow'
+    # Two-stage injection detection
+    EnableLlmJudge     = $false
     # GigaChat settings
     GigaChatApiKey     = $null
     GigaChatModel      = 'gigachat'

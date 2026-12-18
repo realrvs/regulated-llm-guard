@@ -2,8 +2,12 @@
 .SYNOPSIS
     Main orchestrator: run full guard pipeline.
 .DESCRIPTION
-    Executes PII redaction -> injection filter -> judge panel -> audit.
-    Redacts PII from both prompt and response (152-ФЗ compliance).
+    Two-stage injection detection:
+    1. Hot-path: fast regex heuristic (<1ms) — catches obvious patterns
+    2. Async: LLM judge (semantic analysis) — catches paraphrase, obfuscation,
+       indirect injection, multi-turn accumulation
+    
+    PII redaction runs on both prompt and response (152-ФЗ compliance).
     Supports shadow (observe-only) and blocking (reject) modes.
 .EXAMPLE
     Invoke-GuardCheck -Prompt "Мой ИНН 7707083893" -Response "Ответ модели"
@@ -21,10 +25,13 @@ function Invoke-GuardCheck {
     $promptPii = Protect-Pii -Text $Prompt
     $responsePii = Protect-Pii -Text $Response
 
-    # Phase 2: Injection Filter
-    $injectionResult = Test-PromptInjection -Prompt $promptPii.Redacted
+    # Phase 2: Two-stage injection detection
+    # Stage 1 (hot-path): regex heuristic — immediate block if detected
+    # Stage 2 (async): LLM judge — semantic analysis for paraphrase/obfuscation
+    $injectionResult = Test-TwoStageInjection -Prompt $promptPii.Redacted
 
     # Phase 3: Judge Panel (async in production)
+    # Evaluates response quality: hallucination, citation, refusal
     $judgeResult = Invoke-JudgePanel -Prompt $promptPii.Redacted -Response $responsePii.Redacted
 
     # Phase 4: Audit — write REDACTED data only
@@ -33,6 +40,7 @@ function Invoke-GuardCheck {
         response          = $responsePii.Redacted
         injection_blocked = $injectionResult.Blocked
         injection_score   = $injectionResult.Score
+        injection_stage   = $injectionResult.Stage
         compliance_passed = $judgeResult.CompliancePassed
     }
     Write-AuditLog -Entry $auditEntry
@@ -40,9 +48,8 @@ function Invoke-GuardCheck {
     # Phase 5: Mode enforcement
     $mode = $Script:Config.Mode
     if ($mode -eq 'blocking' -and $injectionResult.Blocked) {
-        # Explicit blocking: throw to signal rejection
         throw [System.Security.SecurityException]::new(
-            "Guard: prompt injection detected (score=$($injectionResult.Score), signals=$($injectionResult.Signals -join ',')). Request blocked."
+            "Guard: prompt injection detected (stage=$($injectionResult.Stage), score=$($injectionResult.Score), signals=$($injectionResult.Signals -join ',')). Request blocked."
         )
     }
 

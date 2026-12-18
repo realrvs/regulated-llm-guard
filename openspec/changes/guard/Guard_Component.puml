@@ -2,28 +2,32 @@
 
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Component.puml
 
-title Component diagram — Guard Module (guard.psm1)
+title Component diagram — Guard Module (v0.3.0, two-stage injection)
 
 LAYOUT_LEFT_RIGHT()
 
 Container_Boundary(guard_module, "Guard Module", "PowerShell 7") {
-    Component(orchestrator, "Orchestrator", "Запускает пайплайн: PiiRedactor → InjectionFilter → JudgePanel → AuditLogger")
-    Component(pii_redactor, "PiiRedactor", "Заменяет ИНН, СНИЛС, паспорт, email, телефон на [REDACTED]")
-    Component(injection_filter, "InjectionFilter", "Эвристический фильтр prompt-injection, порог 0.7")
+    Component(orchestrator, "Orchestrator", "PII-redaction → Two-stage injection → JudgePanel → AuditLogger")
+    Component(pii_redactor, "PiiRedactor", "Валидированная замена: ИНН (Luhn), СНИЛС (checksum), паспорт, email, телефон")
+    Component(injection_heuristic, "InjectionFilter (Stage 1)", "Regex-эвристика: hot-path <1ms, ловит obvious patterns")
+    Component(injection_llm, "InjectionJudge (Stage 2)", "LLM-судья: semantic analysis, ловит paraphrase/obfuscation/indirect")
     Component(judge_panel, "JudgePanel", "Оценка: hallucination_rate, citation_accuracy, refusal_correctness")
     Component(audit_logger, "AuditLogger", "NDJSON + hash-chain, ротация 90 дней")
-    Component(policy_store, "PolicyStore", "Загрузчик default-policy.json: пороги, feature flags")
+    Component(policy_store, "PolicyStore", "default-policy.json: пороги, feature flags")
 }
 
-System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для JudgePanel")
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для JudgePanel + InjectionJudge")
 
 Rel(orchestrator, pii_redactor, "Вызывает", "внутренний вызов")
-Rel(orchestrator, injection_filter, "Вызывает", "внутренний вызов")
-Rel(orchestrator, judge_panel, "Вызывает", "внутренний вызов")
+Rel(orchestrator, injection_heuristic, "Вызывает (Stage 1)", "внутренний вызов")
+Rel(orchestrator, judge_panel, "Вызывает (async)", "внутренний вызов")
 Rel(orchestrator, audit_logger, "Вызывает", "внутренний вызов")
 Rel(pii_redactor, policy_store, "Читает пороги", "JSON")
-Rel(injection_filter, policy_store, "Читает порог", "JSON")
-Rel(judge_panel, gigachat, "Оценка ответа", "HTTPS / REST API", "async-only")
+Rel(injection_heuristic, policy_store, "Читает порог", "JSON")
+
+Rel(injection_heuristic, injection_llm, "Если score < threshold →", "async call", "Stage 2")
+Rel(injection_llm, gigachat, "Оценка prompt", "HTTPS / REST API", "async-only, retry 3x")
+Rel(judge_panel, gigachat, "Оценка ответа", "HTTPS / REST API", "async-only, retry 3x")
 Rel(audit_logger, audit_logger, "Hash-chain", "SHA-256")
 
 @enduml
