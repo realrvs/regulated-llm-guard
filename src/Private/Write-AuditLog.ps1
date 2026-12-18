@@ -41,11 +41,22 @@ function Write-AuditLog {
     )
     $hash = [Convert]::ToBase64String($hashBytes)
 
+    # Compute policy hash for replay verification
+    $policyHash = ''
+    if ($Script:DefaultPolicy) {
+        $policyJson = $Script:DefaultPolicy | ConvertTo-Json -Compress
+        $policyHashBytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash(
+            [System.Text.Encoding]::UTF8.GetBytes($policyJson)
+        )
+        $policyHash = [Convert]::ToBase64String($policyHashBytes)
+    }
+
     $auditEntry = [ordered]@{
-        timestamp = Get-Date -Format 'o'
-        prev_hash = $prevHash
-        hash      = $hash
-        data      = $Entry
+        timestamp    = Get-Date -Format 'o'
+        prev_hash    = $prevHash
+        hash         = $hash
+        policy_hash  = $policyHash
+        data         = $Entry
     }
 
     # Append to log with explicit UTF-8 encoding

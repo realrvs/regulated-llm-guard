@@ -1,0 +1,18 @@
+version: "3.8"
+
+services:
+  guard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "5000:5000"
+    volumes:
+      - audit-log:/var/log
+    environment:
+      - GUARD_PORT=5000
+      - GUARD_MODE=shadow
+      - GUARD_AUDIT_LOG_PATH=/var/log/guard-audit.ndjson
+
+volumes:
+  audit-log:

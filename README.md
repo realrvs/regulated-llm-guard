@@ -52,7 +52,7 @@ PowerShell 7 выбран осознанно для следующих сцен�
 - **Pester:** встроенный фреймворк тестирования, стандарт для PowerShell-модулей
 - **HTTP-сервис:** `Start-GuardService.ps1` — самодостаточный HTTP-сервис без внешних зависимостей
 
-> **Примечание:** для Linux/контейнерных пайплайнов доступен HTTP-сервис с REST API. Python-SDK в разработке.
+> **Примечание:** для Linux/контейнерных пайплайнов доступен HTTP-сервис с REST API. Развёртывание через Docker — см. `docker-compose.yml`.
 
 ## Производительность
 
@@ -115,9 +115,21 @@ Measure-Command { Invoke-GuardCheck -Prompt 'Тест' -Response 'Тест' }
 
 ## HTTP-сервис
 
+### Локальный запуск
+
 ```powershell
 # Запуск минимального HTTP-сервиса
 ./src/Service/Start-GuardService.ps1 -Port 5000
+```
+
+### Docker
+
+```bash
+docker-compose up --build
+# Сервис доступен на http://localhost:5000
+curl -X POST http://localhost:5000/check \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Мой ИНН 7707083893", "response": "Ответ модели"}'
 ```
 
 Эндпоинты:

@@ -47,14 +47,14 @@ flowchart TD
 ```
 
 ## 5. Матрица угроз
-| ID | Категория | Угроза | Вектор | Актив | TB | Уровень | Контроль | Requirement |
-|----|-----------|--------|--------|-------|----|--------|----------|-------------|
-| TM-001 | LLM02 / I | PII Disclosure | prompt | PII | TB-01 | High | redaction + PII filter | NFR-SEC-001 |
-| TM-002 | LLM01 / S | Prompt Injection | user input | Orchestrator | TB-01 | High | эвристики + порог 0.7 | NFR-SEC-002 |
-| TM-003 | LLM10 / T | Audit Tampering | log write | Audit log | TB-03 | Medium | hash-chain + ротация | NFR-SEC-003 |
-| TM-004 | LLM06 / I | Indirect Injection (RAG) | RAG-контекст | LLM output | TB-02 | High | JudgePanel оценка + citation_accuracy | NFR-SEC-002 |
-| TM-005 | LLM09 / I | Multi-turn Accumulation | последовательные запросы | Session context | TB-01 | Medium | injection-фильтр на каждом шаге | NFR-SEC-002 |
-| TM-006 | LLM07 / I | Tool Output Poisoning | output от внешних API | Orchestrator | TB-02 | High | PII-redaction + injection-фильтр на output | NFR-SEC-001 |
+| ID | Категория | Угроза | Вектор | Актив | TB | Вероятность | Impact | Уровень | Контроль | Residual Risk | Requirement |
+|----|-----------|--------|--------|-------|----|-------------|--------|--------|----------|---------------|-------------|
+| TM-001 | LLM02 / I | PII Disclosure | prompt | PII | TB-01 | High | High | High | redaction + PII filter | Low — validated checksums | NFR-SEC-001 |
+| TM-002 | LLM01 / S | Prompt Injection | user input | Orchestrator | TB-01 | High | High | High | two-stage filter (regex + LLM) | Medium — novel patterns possible | NFR-SEC-002 |
+| TM-003 | LLM10 / T | Audit Tampering | log write | Audit log | TB-03 | Medium | High | Medium | hash-chain + checkpoint | Low — tamper-evident | NFR-SEC-003 |
+| TM-004 | LLM06 / I | Indirect Injection (RAG) | RAG-контекст | LLM output | TB-02 | Medium | High | High | JudgePanel + citation_accuracy | Medium — RAG poisoning | NFR-SEC-004 |
+| TM-005 | LLM09 / I | Multi-turn Accumulation | последовательные запросы | Session context | TB-01 | Medium | Medium | Medium | injection-фильтр на каждом шаге | Medium — subtle accumulation | NFR-SEC-005 |
+| TM-006 | LLM07 / I | Tool Output Poisoning | output от внешних API | Orchestrator | TB-02 | Low | High | Medium | PII-redaction + injection-фильтр на output | Low — output filtered | NFR-SEC-001 |
 
 ## 6. Требования безопасности (→ в spec.md и design.md)
 | Requirement | Описание | Покрывает TM | Метрика / verify |

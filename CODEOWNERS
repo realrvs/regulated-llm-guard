@@ -1,0 +1,22 @@
+# Code owners for regulated-llm-guard
+
+# Core module — all changes require review from security team
+/src/Public/      @realrvs
+/src/Private/     @realrvs
+/src/Service/     @realrvs
+
+# Security-critical files
+/src/Data/        @realrvs
+SECURITY.md       @realrvs
+
+# Architecture docs
+/openspec/        @realrvs
+
+# CI/CD
+.github/          @realrvs
+
+# Benchmarks
+/benchmarks/      @realrvs
+
+# Tests
+/tests/           @realrvs
