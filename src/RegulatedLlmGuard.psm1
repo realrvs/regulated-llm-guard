@@ -25,9 +25,39 @@ $Script:Config = @{
     # Two-stage injection detection
     EnableLlmJudge     = $false
     # GigaChat settings
+    GigaChatAccessToken = $null
     GigaChatApiKey     = $null
     GigaChatModel      = 'gigachat'
     GigaChatJudgeUrl   = 'https://gigachat.devices.sberbank.ru/api/v1/chat/completions'
+}
+
+# ============================================================
+# Load configuration from environment variables
+# ============================================================
+
+if ($env:GIGACHAT_ACCESS_TOKEN) {
+    $Script:Config.GigaChatAccessToken = $env:GIGACHAT_ACCESS_TOKEN
+}
+if ($env:GIGACHAT_API_KEY) {
+    $Script:Config.GigaChatApiKey = $env:GIGACHAT_API_KEY
+}
+if ($env:GIGACHAT_Authorization_key) {
+    $Script:Config.GigaChatAuthorizationKey = $env:GIGACHAT_Authorization_key
+}
+if ($env:GIGACHAT_MODEL) {
+    $Script:Config.GigaChatModel = $env:GIGACHAT_MODEL
+}
+if ($env:GIGACHAT_JUDGE_URL) {
+    $Script:Config.GigaChatJudgeUrl = $env:GIGACHAT_JUDGE_URL
+}
+if ($env:GUARD_ENABLE_LLM_JUDGE -eq 'true') {
+    $Script:Config.EnableLlmJudge = $true
+}
+if ($env:GUARD_MODE) {
+    $Script:Config.Mode = $env:GUARD_MODE
+}
+if ($env:GUARD_AUDIT_LOG_PATH) {
+    $Script:Config.AuditLogPath = $env:GUARD_AUDIT_LOG_PATH
 }
 
 # ============================================================

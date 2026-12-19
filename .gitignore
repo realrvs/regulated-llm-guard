@@ -9,3 +9,7 @@ Thumbs.db
 
 # Generated files
 images/*.png
+
+# Environment variables (never commit real .env)
+.env
+.env.local

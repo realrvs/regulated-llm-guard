@@ -85,11 +85,12 @@ function Invoke-GigaChatJudgePanel {
 
     $maxRetries = 3
     $baseDelay = 1  # seconds
+    $gigaChatAccessToken = $Script:Config.GigaChatAccessToken
     $gigaChatApiKey = $Script:Config.GigaChatApiKey
     $gigaChatUrl = $Script:Config.GigaChatJudgeUrl
 
-    if (-not $gigaChatApiKey) {
-        Write-Warning 'GigaChatApiKey not configured — falling back to stub'
+    if (-not $gigaChatAccessToken -and -not $gigaChatApiKey) {
+        Write-Warning 'GigaChatAccessToken/GigaChatApiKey not configured — falling back to stub'
         return Invoke-StubJudgePanel -Response $Response -Prompt $Prompt
     }
 
@@ -117,7 +118,7 @@ function Invoke-GigaChatJudgePanel {
             } | ConvertTo-Json -Depth 3
 
             $headers = @{
-                'Authorization' = "Bearer $gigaChatApiKey"
+                'Authorization' = if ($gigaChatAccessToken) { "Bearer $gigaChatAccessToken" } else { "Bearer $gigaChatApiKey" }
                 'Content-Type'  = 'application/json'
             }
 
@@ -163,8 +164,8 @@ function Invoke-GigaChatInjectionJudgePanel {
     [CmdletBinding()]
     param([string]$Prompt, [double]$Threshold)
 
-    $gigaChatApiKey = $Script:Config.GigaChatApiKey
-    if (-not $gigaChatApiKey) {
+    $gigaChatAccessToken = $Script:Config.GigaChatAccessToken
+    if (-not $gigaChatAccessToken) {
         return @{ Blocked = $false; Score = 0.0; Signals = @('llm-unavailable'); Provider = 'none' }
     }
 
@@ -201,7 +202,7 @@ signals: массив типов атаки
             } | ConvertTo-Json -Depth 3
 
             $headers = @{
-                'Authorization' = "Bearer $gigaChatApiKey"
+                'Authorization' = "Bearer $gigaChatAccessToken"
                 'Content-Type'  = 'application/json'
             }
 
