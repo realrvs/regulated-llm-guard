@@ -10,8 +10,9 @@
 
 $ErrorActionPreference = 'Stop'
 
-# Import module from repo root (CI working directory)
-$modulePath = Join-Path (Get-Location) 'src/RegulatedLlmGuard.psm1'
+# Import module from repo root
+$repoRoot = [System.IO.Directory]::GetCurrentDirectory()
+$modulePath = Join-Path $repoRoot 'src/RegulatedLlmGuard.psm1'
 Import-Module $modulePath -Force
 
 # Run Pester tests
