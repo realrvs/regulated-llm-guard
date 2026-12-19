@@ -1,13 +1,12 @@
 #Requires -Modules Pester
 
 # Cross-platform path to module source
-# CI working directory = repo root; use absolute path resolution
 $repoRoot = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE }
 elseif ($PSScriptRoot) { Split-Path $PSScriptRoot -Parent }
 else { (Get-Location).Path }
 $srcRoot = Join-Path $repoRoot 'src'
 
-Import-Module (Join-Path $srcRoot 'RegulatedLlmGuard.psm1') -Force
+Import-Module -Name $srcRoot/RegulatedLlmGuard.psm1 -Force
 
 Describe 'Protect-Pii' {
     It 'redacts valid INN' {
