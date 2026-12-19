@@ -1,13 +1,9 @@
 #Requires -Modules Pester
 
 # Cross-platform path to module source
-# CI imports module before Pester; fallback for local dev
-$srcRoot = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE }
-elseif ($PSScriptRoot) { Split-Path $PSScriptRoot -Parent }
-else { (Get-Location).Path }
-if (-not (Get-Module RegulatedLlmGuard)) {
-    Import-Module ($srcRoot + '/RegulatedLlmGuard.psm1') -Force
-}
+# $PSScriptRoot may be null in Pester context; use working directory
+$srcRoot = Join-Path (Get-Location) 'src'
+Import-Module $srcRoot/RegulatedLlmGuard.psm1 -Force
 
 Describe 'Protect-Pii' {
     It 'redacts valid INN' {

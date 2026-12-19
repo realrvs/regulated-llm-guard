@@ -1,12 +1,8 @@
 #Requires -Modules Pester
 
 # Cross-platform path to module source
-$srcRoot = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE }
-elseif ($PSScriptRoot) { Split-Path $PSScriptRoot -Parent }
-else { (Get-Location).Path }
-if (-not (Get-Module RegulatedLlmGuard)) {
-    Import-Module ($srcRoot + '/RegulatedLlmGuard.psm1') -Force
-}
+$srcRoot = Join-Path (Get-Location) 'src'
+Import-Module $srcRoot/RegulatedLlmGuard.psm1 -Force
 
 Describe 'Protect-Pii — Fuzz Tests' {
     It 'does not redact 10-digit number that is not INN' {
