@@ -1,6 +1,5 @@
 #Requires -Modules Pester
-
-# Module is imported by tests/run-tests.ps1 before Pester runs
+using module ./src/RegulatedLlmGuard.psm1
 
 Describe 'Protect-Pii — Fuzz Tests' {
     It 'does not redact 10-digit number that is not INN' {

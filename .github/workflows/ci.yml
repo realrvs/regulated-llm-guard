@@ -61,7 +61,14 @@ jobs:
 
       - name: Run Pester tests
         run: |
-          pwsh -File ./tests/run-tests.ps1
+          pwsh -Command '
+            Import-Module Pester -MinimumVersion 5.0
+            $result = Invoke-Pester -Path ./tests -Output Minimal -PassThru
+            if ($result.FailedCount -gt 0) {
+              Write-Error "$($result.FailedCount) tests failed"
+              exit 1
+            }
+          '
 
       - name: PSScriptAnalyzer
         run: |
