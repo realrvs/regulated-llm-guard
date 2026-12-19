@@ -6,7 +6,7 @@ elseif ($PSScriptRoot) { Split-Path $PSScriptRoot -Parent }
 else { (Get-Location).Path }
 $srcRoot = Join-Path $repoRoot 'src'
 
-Import-Module -FilePath ($srcRoot + '/RegulatedLlmGuard.psm1') -Force
+Import-Module ($srcRoot + '/RegulatedLlmGuard.psm1') -Force
 
 Describe 'Protect-Pii' {
     It 'redacts valid INN' {
