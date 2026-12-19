@@ -1,7 +1,6 @@
 #Requires -Modules Pester
 
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$srcRoot = Join-Path $here '..\src'
+$srcRoot = Join-Path $PSScriptRoot '..\src'
 
 Import-Module (Join-Path $srcRoot 'RegulatedLlmGuard.psm1') -Force
 
