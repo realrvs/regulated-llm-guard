@@ -10,8 +10,8 @@
 
 $ErrorActionPreference = 'Stop'
 
-# Import module from repo root
-$repoRoot = [System.IO.Directory]::GetCurrentDirectory()
+# Import module from repo root (parent of tests directory)
+$repoRoot = Split-Path $PSScriptRoot -Parent
 $modulePath = Join-Path $repoRoot 'src/RegulatedLlmGuard.psm1'
 Import-Module $modulePath -Force
 
