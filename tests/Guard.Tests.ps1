@@ -1,9 +1,6 @@
 #Requires -Modules Pester
 
-# Cross-platform path to module source
-# $PSScriptRoot may be null in Pester context; use working directory
-$srcRoot = Join-Path (Get-Location) 'src'
-Import-Module $srcRoot/RegulatedLlmGuard.psm1 -Force
+# Module is imported by tests/run-tests.ps1 before Pester runs
 
 Describe 'Protect-Pii' {
     It 'redacts valid INN' {
