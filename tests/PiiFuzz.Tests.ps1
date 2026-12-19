@@ -1,14 +1,10 @@
 #Requires -Modules Pester
 
 # Cross-platform path to module source
-$here = $PSScriptRoot
-if (-not $here) { $here = (Get-Location).Path }
-$parent = Split-Path $here -Parent
-$srcRoot = if (Test-Path (Join-Path $parent 'src')) {
-    Join-Path $parent 'src'
-} else {
-    Join-Path $here 'src'
-}
+$repoRoot = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE }
+elseif ($PSScriptRoot) { Split-Path $PSScriptRoot -Parent }
+else { (Get-Location).Path }
+$srcRoot = Join-Path $repoRoot 'src'
 
 Import-Module (Join-Path $srcRoot 'RegulatedLlmGuard.psm1') -Force
 
