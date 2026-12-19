@@ -20,6 +20,23 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Load .env file if GIGACHAT_ACCESS_TOKEN is not set
+if (-not $env:GIGACHAT_ACCESS_TOKEN) {
+    $envPath = Join-Path $PSScriptRoot '..\.env'
+    if (Test-Path $envPath) {
+        Write-Host "Loading .env file: $envPath" -ForegroundColor Cyan
+        Get-Content $envPath | Where-Object {
+            -not [string]::IsNullOrWhiteSpace($_) -and -not $_.StartsWith('#')
+        } | ForEach-Object {
+            if ($_ -match '^([A-Za-z_][A-Za-z0-9_]*)=(.+)$') {
+                $key = $matches[1]
+                $value = $matches[2]
+                Set-Item -Path "env:$key" -Value $value
+            }
+        }
+    }
+}
+
 # Check for access token
 if (-not $env:GIGACHAT_ACCESS_TOKEN) {
     Write-Error "GIGACHAT_ACCESS_TOKEN environment variable is not set."

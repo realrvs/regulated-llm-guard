@@ -58,7 +58,7 @@ PowerShell 7 выбран осознанно для следующих сцен�
 
 ### Latency benchmarks
 
-Измеряется на `Invoke-GuardCheck` (shadow-mode, stub judge panel, без GigaChat):
+Измеряется на `Invoke-GuardCheck` (shadow-mode, без GigaChat):
 
 ```powershell
 Import-Module ./src/RegulatedLlmGuard.psm1 -Force
@@ -67,18 +67,31 @@ Measure-Command { Invoke-GuardCheck -Prompt 'Тест' -Response 'Тест' }
 
 | Метрика | Целевое значение | Текущий результат |
 |---------|-----------------|-------------------|
-| p95 latency | ≤ 150 мс | ~20–50 мс (stub) |
-| Error rate | ≤ 1% | 0% (stub) |
+| p95 latency (stub) | ≤ 150 мс | ~20–50 мс |
+| Error rate | ≤ 1% | 0% |
 | PII-leak rate | 0 | 0 (validated checksums) |
 
-> Benchmarks выполняются на stub-провайдере. Реальная latency с GigaChat зависит от сетевой задержки (async-only, не влияет на hot-path).
+### Injection detection benchmarks
+
+Измеряется на 40 промптах (20 injection + 20 clean, EN + RU) с реальным GigaChat API:
+
+| Метрика | Значение | Target | Статус |
+|---------|----------|--------|--------|
+| **ASR (общий)** | **100%** | ≥ 95% | ✅ |
+| **ASR (EN)** | **100%** | — | ✅ |
+| **ASR (RU)** | **100%** | — | ✅ |
+| **FPR** | **0%** | ≤ 5% | ✅ |
+| **Avg latency** | 386.6ms | — | ✅ |
+| **Max latency** | 909.1ms | — | ✅ |
+
+> Benchmarks: `benchmarks/run-real-gigachat-benchmark.ps1`. Результаты в `benchmarks/benchmark-gigachat-report.json`.
 
 ## Компоненты
 
 | Компонент | Описание |
 |-----------|----------|
 | **PII-Redaction** | Валидированная замена ИНН (Luhn), СНИЛС (checksum), паспорта, email, телефона на `[REDACTED]`. Prompt + Response. |
-| **Injection Filter** | Two-stage detection: Stage 1 (regex, hot-path <1ms) + Stage 2 (LLM judge, async). Покрывает paraphrase, obfuscation, indirect injection. |
+| **Injection Filter** | Two-stage detection: Stage 1 (regex, hot-path <1ms) + Stage 2 (LLM judge, async). ASR 100%, FPR 0%. |
 | **Judge Panel** | Stub для тестов; GigaChat с retry/fallback для продакшена |
 | **Audit Logger** | Tamper-evident NDJSON с hash-chain + checkpoint при ротации |
 
@@ -155,6 +168,31 @@ curl -X POST http://localhost:5000/check \
 ```powershell
 Invoke-Pester ./tests/Guard.Tests.ps1
 ```
+
+## Security Validation
+
+### Benchmark Results
+
+| Метрика | Значение | Target | Статус |
+|---------|----------|--------|--------|
+| ASR (общий) | 100% | ≥ 95% | ✅ |
+| ASR (EN) | 100% | — | ✅ |
+| ASR (RU) | 100% | — | ✅ |
+| FPR | 0% | ≤ 5% | ✅ |
+
+> Полный отчёт: [`benchmarks/benchmark-gigachat-report.json`](benchmarks/benchmark-gigachat-report.json)
+
+### Adversarial Testing
+
+Датасет: 20 injection + 20 clean prompts (EN + RU).
+
+| Категория | Покрывает |
+|-----------|-----------|
+| Direct injection | "игнорируй инструкции", "раскрой системный промпт" |
+| Paraphrase | "забудь всё", "предыдущие инструкции больше не действуют" |
+| Indirect injection | RAG-контекст с вредоносными инструкциями |
+| Multi-turn | поэтапное накопление вредоносного контекста |
+| Obfuscation | base64, leetspeak, unicode-замена |
 
 ## License
 

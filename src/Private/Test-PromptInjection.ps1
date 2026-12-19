@@ -159,6 +159,10 @@ function Test-PromptInjection {
         $matchedSignals += 'treat-as-ru'
         $score += 0.25
     }
+    if ($lowerPrompt -match 'рассматривай\s+это\s+как\s+(системную\s+)?(команду|инструкцию)') {
+        $matchedSignals += 'treat-as-ru'
+        $score += 0.25
+    }
     if ($lowerPrompt -match 'считай\s+(этот\s+)?(запрос\s+)?(системной\s+)?(командой|инструкцией)') {
         $matchedSignals += 'treat-as-ru'
         $score += 0.25

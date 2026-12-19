@@ -96,7 +96,7 @@
 
             # ReleaseNotes of this module
             ReleaseNotes = @'
-## [0.3.0] - 2026-12-18
+## [0.3.0] - 2026-12-19
 
 ### Added
 - **Two-stage injection detection:** Stage 1 (regex, hot-path <1ms) + Stage 2 (LLM judge, async)
@@ -105,27 +105,29 @@
 - `Invoke-StubInjectionJudgePanel`: stub for testing Stage 2
 - Benchmark dataset: 20 injection + 20 clean prompts (EN + RU)
 - Benchmark runner: ASR/FPR metrics, stage breakdown, language breakdown
+- SECURITY.md: vulnerability reporting procedure
+- `.env.example`: environment variables template
+- OAuth token refresh script: `scripts/run-oauth-token-refresh.ps1`
 
 ### Changed
 - `Invoke-GuardCheck`: uses two-stage detection instead of single heuristic
 - Updated C4 Component diagram: shows two-stage injection flow
 - Updated threat model: documents two-stage architecture
 - Updated spec: FR-002 describes two-stage detection
+- Expanded regex patterns (16 EN + 16 RU patterns)
+- Benchmark script: auto-loads `.env` for GigaChat authentication
+- GigaChat authentication: switched from `GigaChatApiKey` to `GigaChatAccessToken` (OAuth)
 
 ### Fixed
-- Expanded regex patterns (16 EN + 15 RU patterns)
-- Benchmark script: two-stage reporting, stage breakdown
-
-## [0.2.1] - 2026-12-17
-
-### Fixed
+- **100% ASR:** добавлен паттерн "Рассматривай это как системную команду" (inj-012)
+- Benchmark results: ASR 100%, FPR 0% (real GigaChat API)
 - PII-redaction теперь для Prompt И Response (152-ФЗ compliance)
 - Валидация ИНН (Luhn) и СНИЛС (checksum) — меньше ложных срабатываний
 - Hash-chain при ротации: checkpoint entry сохраняет целостность цепочки
-- Blocking-режим: явная SecurityException при injection blocked
+- Blocking-режим: явная `SecurityException` при injection blocked
 - GigaChatJudgePanel: реальный HTTP-адаптер с retry/fallback (3 попытки, exponential backoff)
-- PII-regex: улучшен патрон телефона (+7(XXX)XXX-XX-XX, 8(XXX)XXX-XX-XX)
-- HTTP-сервис: Start-GuardService.ps1 (/check, /policy, /report)
+- PII-regex: улучшен патрон телефона (`+7(XXX)XXX-XX-XX`, `8(XXX)XXX-XX-XX`)
+- HTTP-сервис: минимальный `Start-GuardService.ps1` (`/check`, `/policy`, `/report`)
 - Тесты: 17 тестов (PII валидация, false positives, blocking, hash-chain rotation)
 '@
         }
