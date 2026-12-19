@@ -63,6 +63,8 @@ jobs:
         run: |
           pwsh -Command '
             Import-Module Pester -MinimumVersion 5.0
+            # Import module first so it is available in Pester context
+            Import-Module ./src/RegulatedLlmGuard.psm1 -Force
             $result = Invoke-Pester -Path ./tests -Output Minimal -PassThru
             if ($result.FailedCount -gt 0) {
               Write-Error "$($result.FailedCount) tests failed"
