@@ -20,7 +20,7 @@ $Script:Config = @{
     InjectionThreshold = 0.7
     LlmInjectionThreshold = 0.5
     AuditRetentionDays = 90
-    AuditLogPath       = Join-Path $env:TEMP 'guard-audit.ndjson'
+    AuditLogPath       = [System.IO.Path]::GetTempPath() + 'guard-audit.ndjson'
     Mode               = 'shadow'
     # Two-stage injection detection
     EnableLlmJudge     = $false
