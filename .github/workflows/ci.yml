@@ -46,50 +46,43 @@ jobs:
           git push origin docs:docs
 
   # ============================================================
-  # Pester tests + PSScriptAnalyzer
+  # Python tests (pytest)
   # ============================================================
   tests:
-    name: Pester + PSScriptAnalyzer
+    name: pytest + ruff
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Pester
-        run: |
-          pwsh -Command 'Install-Module -Name Pester -Force -Scope CurrentUser -MinimumVersion 5.0 -SkipPublisherCheck'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-      - name: Run Pester tests
+      - name: Install dependencies
         run: |
-          pwsh -Command '
-            Import-Module Pester -MinimumVersion 5.0
-            Import-Module ./src/RegulatedLlmGuard.psm1 -Force
-            $result = Invoke-Pester -Path ./tests -Output Minimal -PassThru
-            if ($result.FailedCount -gt 0) {
-              Write-Error "$($result.FailedCount) tests failed"
-              exit 1
-            }
-          '
+          python -m pip install --upgrade pip
+          pip install -r python/requirements.txt
+          pip install -e "python[dev]"
 
-      - name: PSScriptAnalyzer
+      - name: Run ruff linter
         run: |
-          pwsh -Command '
-            Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser -SkipPublisherCheck
-            $result = Invoke-ScriptAnalyzer -Path ./src -Recurse
-            if ($result) {
-              $result | Format-Table
-              Write-Error "PSScriptAnalyzer found $($result.Count) issues"
-              exit 1
-            }
-          '
+          cd python
+          ruff check .
+
+      - name: Run pytest
+        run: |
+          cd python
+          pytest tests/ -v --tb=short
 
       - name: Check for real PII in tests
         run: |
           # Ensure no real INN/SNILS in test files (only validated test numbers)
-          if grep -rP '\b[2-9]\d{9}\b' tests/*.ps1 2>/dev/null; then
+          if grep -rP '\b[2-9]\d{9}\b' python/tests/*.py 2>/dev/null; then
             echo "WARNING: Possible real INN found in tests"
           fi
-          if grep -rP '\b\d{3}-\d{3}-\d{2}\s\d{2}\b' tests/*.ps1 2>/dev/null; then
+          if grep -rP '\b\d{3}-\d{3}-\d{2}\s\d{2}\b' python/tests/*.py 2>/dev/null; then
             echo "WARNING: Possible real SNILS found in tests"
           fi
           echo "PII check passed — no real PII detected in test files"
