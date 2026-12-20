@@ -1,12 +1,5 @@
 #Requires -Modules Pester
-
-BeforeDiscovery {
-    # Load module in Pester context (using module doesn't work in discovery)
-    $srcRoot = Join-Path $PSScriptRoot '../src'
-    if (-not (Get-Module RegulatedLlmGuard)) {
-        Import-Module $srcRoot/RegulatedLlmGuard.psm1 -Force
-    }
-}
+# Module imported by CI workflow before Pester runs
 
 Describe 'Protect-Pii' {
     It 'redacts valid INN' {
