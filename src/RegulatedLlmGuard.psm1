@@ -80,8 +80,14 @@ foreach ($function in @($publicFunctions) + @($privateFunctions)) {
 }
 
 # ============================================================
-# Load default policy
+# Export module members
 # ============================================================
+
+# Public API
+Export-ModuleMember -Function 'Invoke-GuardCheck'
+
+# Internal functions (exported for testing)
+Export-ModuleMember -Function 'Protect-Pii', 'Test-PromptInjection', 'Invoke-JudgePanel', 'Invoke-GigaChatJudgePanel', 'Invoke-StubJudgePanel', 'Write-AuditLog', 'Remove-OldAuditEntries', 'Get-GuardPolicy', 'Test-TwoStageInjection'
 
 $policyPath = Join-Path $script:ModuleRoot 'Data/default-policy.json'
 if (Test-Path $policyPath) {
