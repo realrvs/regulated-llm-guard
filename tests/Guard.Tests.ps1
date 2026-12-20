@@ -112,7 +112,7 @@ Describe 'Invoke-JudgePanel' {
 
 Describe 'Write-AuditLog' {
     It 'writes entry with hash chain' -TestCases @{
-        logPath = Join-Path $env:TEMP "guard-test-$(Get-Random).ndjson"
+        logPath = [System.IO.Path]::GetTempPath() + "guard-test-$(Get-Random).ndjson"
     } {
         $entry = @{ test = 'value'; ts = (Get-Date).ToUniversalTime().ToString('o') }
         $result = Write-AuditLog -Entry $entry -LogPath $logPath
@@ -131,7 +131,7 @@ Describe 'Write-AuditLog' {
 
 Describe 'Remove-OldAuditEntries' {
     It 'writes checkpoint after rotation' -TestCases @{
-        logPath = Join-Path $env:TEMP "guard-rotate-$(Get-Random).ndjson"
+        logPath = [System.IO.Path]::GetTempPath() + "guard-rotate-$(Get-Random).ndjson"
     } {
         # Write old entry
         $oldEntry = @{
