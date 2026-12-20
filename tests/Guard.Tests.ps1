@@ -1,5 +1,5 @@
 #Requires -Modules Pester
-using module ./src/RegulatedLlmGuard.psm1
+using module ../src/RegulatedLlmGuard.psm1
 
 Describe 'Protect-Pii' {
     It 'redacts valid INN' {

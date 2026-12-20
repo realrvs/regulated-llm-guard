@@ -1,5 +1,5 @@
 #Requires -Modules Pester
-using module ./src/RegulatedLlmGuard.psm1
+using module ../src/RegulatedLlmGuard.psm1
 
 Describe 'Protect-Pii — Fuzz Tests' {
     It 'does not redact 10-digit number that is not INN' {

@@ -74,7 +74,7 @@ jobs:
         run: |
           pwsh -Command '
             Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser -SkipPublisherCheck
-            $result = Invoke-ScriptAnalyzer -Path ./src -Recurse -Settings PSCO
+            $result = Invoke-ScriptAnalyzer -Path ./src -Recurse
             if ($result) {
               $result | Format-Table
               Write-Error "PSScriptAnalyzer found $($result.Count) issues"
