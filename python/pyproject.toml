@@ -25,9 +25,6 @@ dev = [
     "httpx>=0.25.0",
     "ruff>=0.1.0",
 ]
-ru = [
-    "git+https://github.com/brikkoAI/presidio-ru-recognizers.git",
-]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
