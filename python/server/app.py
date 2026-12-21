@@ -116,7 +116,10 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Regulated LLM Guard",
-    description="AI governance for regulated LLM domains — PII redaction, injection detection, compliance",
+    description=(
+        "AI governance for regulated LLM domains"
+        " — PII redaction, injection detection, compliance"
+    ),
     version=VERSION,
     lifespan=lifespan,
 )
@@ -188,7 +191,10 @@ def run_guard_check(prompt: str, response: str, mode: str = "shadow") -> dict:
 
             # Check if any guardrail was triggered
             if hasattr(result, 'output') and result.output:
-                output_content = result.output.get('content', '') if isinstance(result.output, dict) else str(result.output)
+                if isinstance(result.output, dict):
+                    output_content = result.output.get('content', '')
+                else:
+                    output_content = str(result.output)
                 # If output was modified/rejected, injection was detected
                 if '[GUARDRAIL_TRIGGERED]' in output_content or '[REDACTED]' in output_content:
                     injection_blocked = True
@@ -229,7 +235,7 @@ def run_guard_check(prompt: str, response: str, mode: str = "shadow") -> dict:
 def _simple_injection_check(text: str) -> bool:
     """
     Simple pattern-based injection detection (fallback when NeMo unavailable).
-    
+
     Checks for common injection patterns in both English and Russian.
     """
     injection_patterns = [
@@ -287,7 +293,7 @@ async def check(request: CheckRequest):
         raise
     except Exception as e:
         logger.error(f"Error in /check: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 @app.get("/policy")
 async def policy():

@@ -9,7 +9,6 @@ Works independently of NeMo Guardrails LLM requirements.
 
 import logging
 import re
-from typing import Optional
 
 from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
 from presidio_anonymizer import AnonymizerEngine
@@ -37,16 +36,16 @@ def _create_registry() -> RecognizerRegistry:
 def _create_analyzer() -> AnalyzerEngine:
     """Create AnalyzerEngine with Russian PII recognizers."""
     registry = _create_registry()
-    
+
     # Use SpacyNlpEngine with explicit model loading
     from presidio_analyzer.nlp_engine import SpacyNlpEngine
-    
+
     nlp_engine = SpacyNlpEngine(
         models=[
             {"lang_code": "en", "model_name": "en_core_web_lg"},
         ]
     )
-    
+
     return AnalyzerEngine(
         registry=registry,
         nlp_engine=nlp_engine,
@@ -59,8 +58,8 @@ def _create_anonymizer() -> AnonymizerEngine:
 
 
 # Module-level singletons
-_analyzer: Optional[AnalyzerEngine] = None
-_anonymizer: Optional[AnonymizerEngine] = None
+_analyzer: AnalyzerEngine | None = None
+_anonymizer: AnonymizerEngine | None = None
 
 
 def get_analyzer() -> AnalyzerEngine:
@@ -100,31 +99,31 @@ _PHONE_PATTERN = re.compile(r'\+7\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}')
 def _detect_ru_pii_regex(text: str) -> list:
     """
     Detect Russian PII using regex patterns.
-    
+
     Returns list of mock analyzer results.
     """
     results = []
-    
+
     # INN-10
     for match in _INN10_PATTERN.finditer(text):
         results.append(_create_mock_result('INN_RU', match.start(), match.end(), 0.8))
-    
+
     # INN-12
     for match in _INN12_PATTERN.finditer(text):
         results.append(_create_mock_result('INN_RU', match.start(), match.end(), 0.8))
-    
+
     # SNILS
     for match in _SNILS_PATTERN.finditer(text):
         results.append(_create_mock_result('SNILS', match.start(), match.end(), 0.9))
-    
+
     # Passport
     for match in _PASSPORT_PATTERN.finditer(text):
         results.append(_create_mock_result('PASSPORT_RU', match.start(), match.end(), 0.85))
-    
+
     # Phone
     for match in _PHONE_PATTERN.finditer(text):
         results.append(_create_mock_result('PHONE_NUMBER', match.start(), match.end(), 0.8))
-    
+
     return results
 
 
@@ -170,7 +169,7 @@ class PiiResult:
 
 def detect_pii(
     text: str,
-    languages: Optional[list[str]] = None,
+    languages: list[str] | None = None,
     score_threshold: float = 0.6,
 ) -> PiiResult:
     """
@@ -178,7 +177,7 @@ def detect_pii(
 
     For English text: uses Presidio with spaCy
     For Russian text: uses regex patterns (INN, SNILS, Passport, Phone)
-    
+
     Args:
         text: Input text to scan for PII
         languages: Languages to analyze (default: ["ru", "en"])
@@ -189,9 +188,9 @@ def detect_pii(
     """
     # Detect if text is Russian or English
     is_russian = _is_russian_text(text)
-    
+
     all_results = []
-    
+
     if is_russian:
         # Use regex for Russian text
         all_results = _detect_ru_pii_regex(text)
@@ -208,10 +207,10 @@ def detect_pii(
                 all_results.extend(results)
         except Exception as e:
             logger.warning(f"Presidio analysis failed: {e}")
-    
+
     # Deduplicate overlapping entities (keep highest score)
     all_results = _deduplicate(all_results)
-    
+
     if not all_results:
         return PiiResult(
             detected_entities=[],
@@ -219,21 +218,21 @@ def detect_pii(
             pii_count=0,
             pii_entities=[],
         )
-    
+
     entities = [r.entity_type for r in all_results]
     count = len(all_results)
-    
+
     # Create redacted text
     anonymizer = get_anonymizer()
     anonymized = anonymizer.anonymize(
         text=text,
         analyzer_results=all_results,
     )
-    
+
     redacted_text = ""
     for item in anonymized.items:
         redacted_text += item.text
-    
+
     return PiiResult(
         detected_entities=all_results,
         redacted_text=redacted_text,
@@ -251,25 +250,25 @@ def _deduplicate(results: list) -> list:
     """Deduplicate overlapping PII detections, keeping highest score."""
     if not results:
         return []
-    
+
     # Sort by start position, then by score descending
     sorted_results = sorted(results, key=lambda r: (r.start, -r.score))
-    
+
     deduplicated = []
     last_end = -1
-    
+
     for result in sorted_results:
         # If this result starts after the last one ends, include it
         if result.start >= last_end:
             deduplicated.append(result)
             last_end = result.end
-    
+
     return deduplicated
 
 
 def redact_pii(
     text: str,
-    languages: Optional[list[str]] = None,
+    languages: list[str] | None = None,
     score_threshold: float = 0.6,
 ) -> str:
     """
