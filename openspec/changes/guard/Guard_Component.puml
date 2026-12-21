@@ -2,32 +2,28 @@
 
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Component.puml
 
-title Component diagram — Guard Module (v0.3.0, two-stage injection)
+title Component diagram — Guard Server (Python + NeMo Guardrails + Presidio)
 
 LAYOUT_LEFT_RIGHT()
 
-Container_Boundary(guard_module, "Guard Module", "PowerShell 7") {
-    Component(orchestrator, "Orchestrator", "PII-redaction → Two-stage injection → JudgePanel → AuditLogger")
-    Component(pii_redactor, "PiiRedactor", "Валидированная замена: ИНН (Luhn), СНИЛС (checksum), паспорт, email, телефон")
-    Component(injection_heuristic, "InjectionFilter (Stage 1)", "Regex-эвристика: hot-path <1ms, ловит obvious patterns")
-    Component(injection_llm, "InjectionJudge (Stage 2)", "LLM-судья: semantic analysis, ловит paraphrase/obfuscation/indirect")
-    Component(judge_panel, "JudgePanel", "Оценка: hallucination_rate, citation_accuracy, refusal_correctness")
-    Component(audit_logger, "AuditLogger", "NDJSON + hash-chain, ротация 90 дней")
-    Component(policy_store, "PolicyStore", "default-policy.json: пороги, feature flags")
+Container_Boundary(guard_server, "Guard Server", "Python 3.10+") {
+    Component(app, "FastAPI App", "REST API: /check, /policy, /report, /health")
+    Component(pii_detector, "PII Detector", "Presidio + regex: ИНН/SNILS/OGRN/Passport/Phone")
+    Component(injection_filter, "Injection Filter", "NeMo Guardrails rails + pattern matching fallback")
+    Component(trace_writer, "Trace Writer", "Structured logging: activated rails, PII entities, LLM calls")
+    Component(config_loader, "Config Loader", "YAML: rails, entities, score_threshold, tracing")
 }
 
-System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для JudgePanel + InjectionJudge")
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для injection detection (опционально)")
 
-Rel(orchestrator, pii_redactor, "Вызывает", "внутренний вызов")
-Rel(orchestrator, injection_heuristic, "Вызывает (Stage 1)", "внутренний вызов")
-Rel(orchestrator, judge_panel, "Вызывает (async)", "внутренний вызов")
-Rel(orchestrator, audit_logger, "Вызывает", "внутренний вызов")
-Rel(pii_redactor, policy_store, "Читает пороги", "JSON")
-Rel(injection_heuristic, policy_store, "Читает порог", "JSON")
+Rel(app, config_loader, "Загружает", "YAML")
+Rel(app, pii_detector, "Detect PII", "внутренний вызов")
+Rel(app, injection_filter, "Check injection", "внутренний вызов")
+Rel(app, trace_writer, "Записывает traces", "JSONL")
 
-Rel(injection_heuristic, injection_llm, "Если score < threshold →", "async call", "Stage 2")
-Rel(injection_llm, gigachat, "Оценка prompt", "HTTPS / REST API", "async-only, retry 3x")
-Rel(judge_panel, gigachat, "Оценка ответа", "HTTPS / REST API", "async-only, retry 3x")
-Rel(audit_logger, audit_logger, "Hash-chain", "SHA-256")
+Rel(pii_detector, gigachat, "-", "N/A")
+Rel(injection_filter, gigachat, "LLM-судья (опционально)", "HTTPS / REST API")
+
+Rel(trace_writer, trace_writer, "FileSystem adapter", "JSONL append")
 
 @enduml

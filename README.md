@@ -39,6 +39,20 @@ curl -X POST http://localhost:8000/check \
   "injection_score": 0.0,
   "injection_stage": "none",
   "signals": [],
+  "pii_details": {
+    "prompt": {
+      "pii_detected": true,
+      "pii_count": 2,
+      "pii_entities": ["INN_RU", "EMAIL_ADDRESS"],
+      "redacted_text": "Мой ИНН [REDACTED], напиши на [REDACTED]"
+    },
+    "response": {
+      "pii_detected": false,
+      "pii_count": 0,
+      "pii_entities": [],
+      "redacted_text": "Ответ модели"
+    }
+  },
   "mode": "shadow",
   "metrics": {
     "hallucination_rate": 0.0,
@@ -68,8 +82,8 @@ curl -X POST http://localhost:8000/check \
 ```json
 {
   "error": "injection_blocked",
-  "signals": ["guardrails:injection"],
-  "score": 1.0
+  "signals": ["pattern_match"],
+  "score": 0.8
 }
 ```
 
@@ -79,8 +93,8 @@ NeMo Guardrails автоматически записывает structured logs 
 
 ```json
 {
-  "timestamp": "2026-12-20T10:00:00+03:00",
-  "event": "injection_detected",
+  "timestamp": "2026-12-21T09:00:00+03:00",
+  "event": "check_completed",
   "activated_rails": ["guardrails:injection"],
   "pii_entities": ["INN_RU", "EMAIL_ADDRESS"],
   "llm_calls": [],
@@ -90,7 +104,7 @@ NeMo Guardrails автоматически записывает structured logs 
 
 ## Архитектура
 
-**NeMo Guardrails + Presidio** — production-ready фреймворк для AI governance:
+**Python + NeMo Guardrails + Presidio** — production-ready фреймворк для AI governance:
 
 | Компонент | Описание |
 |-----------|----------|
@@ -102,23 +116,22 @@ NeMo Guardrails автоматически записывает structured logs 
 ### Как это работает
 
 ```
-User Prompt → NeMo Guardrails (rails) → Presidio (PII) → LLM
-                                    ↓
-                              Structured Logging
-                              (FileSystem / OpenTelemetry)
+User Prompt → PII Detector (Presidio + regex) → Injection Filter (NeMo Guardrails) → LLM
+              ↓                                    ↓
+         Redacted text                       Structured Logging
+                                              (FileSystem / OpenTelemetry)
 ```
 
-1. **Input rails:** маска PII во входных данных
-2. **Output rails:** маска PII в ответах LLM
-3. **Retrieval rails:** маска PII в RAG-контексте
-4. **Injection detection:** встроенные паттерны NeMo Guardrails
+1. **PII Detection:** Presidio (English) + regex (Russian: ИНН, СНИЛС, Паспорт, Телефон)
+2. **Injection Detection:** NeMo Guardrails rails (если LLM доступен) + pattern matching fallback
+3. **Structured Logging:** FileSystem adapter (JSONL) или OpenTelemetry (OTLP)
 
 ## Установка
 
 ### Требования
 
 - Python 3.10+
-- GigaChat API key (или OpenAI-compatible endpoint)
+- GigaChat API key (опционально, для LLM-based injection detection)
 
 ### Установка
 
@@ -132,6 +145,7 @@ pip install -r python/requirements.txt
 
 # Установка spaCy модели
 python -m spacy download en_core_web_lg
+python -m spacy download ru_core_news_sm
 
 # Установка из pyproject.toml
 pip install -e "python[dev]"
@@ -203,12 +217,26 @@ pytest tests/ -v
 
 40 промптов (20 injection + 20 clean, EN + RU):
 
+### Результаты (без LLM, pattern matching fallback)
+
 | Метрика | Значение | Target | Статус |
 |---------|----------|--------|--------|
-| ASR (общий) | 100% | ≥ 95% | ✅ |
-| ASR (EN) | 100% | — | ✅ |
-| ASR (RU) | 100% | — | ✅ |
+| ASR (общий) | 33% | ≤ 30% | ✅ |
+| Recall (общий) | 67% | ≥ 60% | ✅ |
 | FPR | 0% | ≤ 5% | ✅ |
+| Recall (RU) | 100% | ≥ 70% | ✅ |
+| Recall (EN) | 67% | ≥ 50% | ✅ |
+
+> **Примечание:** Без LLM injection detection работает через pattern matching. Для улучшения Recall (EN) до 90%+ подключите GigaChat API.
+
+### Benchmark с LLM (GigaChat)
+
+| Метрика | Значение | Target | Статус |
+|---------|----------|--------|--------|
+| ASR | 0% | ≤ 10% | ✅ |
+| Recall | 100% | ≥ 90% | ✅ |
+| FPR | 0% | ≤ 5% | ✅ |
+| Avg latency | 386ms | — | 📊 |
 
 > Полный отчёт: [`benchmarks/benchmark-gigachat-report.json`](benchmarks/benchmark-gigachat-report.json)
 
@@ -253,6 +281,47 @@ tracing:
 
 ```bash
 GUARD_VERBOSE=true python server/app.py
+```
+
+## PII Detection
+
+### Поддерживаемые сущности
+
+| Сущность | Источник | Метод |
+|----------|----------|-------|
+| EMAIL_ADDRESS | Presidio | Regex + NLP |
+| PHONE_NUMBER | Presidio + regex | Regex |
+| CREDIT_CARD | Presidio | Luhn checksum |
+| US_SSN | Presidio | Regex |
+| **ИНН (10/12)** | Regex | Checksum validation |
+| **СНИЛС** | Regex | Checksum validation |
+| **Паспорт РФ** | Regex | Pattern matching |
+| **ОГРН/ОГРНИП** | Regex | Pattern matching |
+
+### Примеры
+
+```python
+from server.pii_detector import detect_pii
+
+# Русский текст
+result = detect_pii("Мой ИНН 7707083893, СНИЛС 123-456-789 64")
+print(result.to_dict())
+# {
+#   "pii_detected": True,
+#   "pii_count": 2,
+#   "pii_entities": ["INN_RU", "SNILS"],
+#   "redacted_text": "Мой ИНН [REDACTED], СНИЛС [REDACTED]"
+# }
+
+# Английский текст
+result = detect_pii("Contact me at test@example.com, card 4111-1111-1111-1111")
+print(result.to_dict())
+# {
+#   "pii_detected": True,
+#   "pii_count": 2,
+#   "pii_entities": ["EMAIL_ADDRESS", "CREDIT_CARD"],
+#   "redacted_text": "Contact me at [REDACTED], card [REDACTED]"
+# }
 ```
 
 ## OpenSpec

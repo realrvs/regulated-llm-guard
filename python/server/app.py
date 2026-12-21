@@ -8,22 +8,23 @@ Endpoints:
   GET  /health  — Health check
 """
 
+import logging
 import os
 import time
-import json
-import logging
-from pathlib import Path
 from contextlib import asynccontextmanager
-from typing import Optional
 
+import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
-import uvicorn
 
 # NeMo Guardrails
 from nemoguardrails import Guardrails, RailsConfig
-from nemoguardrails.logging.printing import PrintingCallback
+from pydantic import BaseModel, Field
+
+# Local PII detector (Presidio + Russian recognizers)
+from server.pii_detector import detect_pii
+
+logger = logging.getLogger("guard-server")
 
 # ============================================================
 # Configuration
@@ -87,14 +88,21 @@ STARTED_AT = time.time()
 STARTED_AT_STR = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 # Load NeMo Guardrails config
+# Note: For PII detection we use standalone Presidio module (pii_detector.py)
+# NeMo Guardrails is loaded for injection detection rails only
 logger.info(f"Loading NeMo Guardrails config from {CONFIG_DIR}")
+
+# Use stub LLM if no API key configured (PII detection works via Presidio standalone)
+if not os.environ.get("GIGACHAT_API_KEY"):
+    os.environ["NEMOGUARDRAILS_LLM_PROVIDER"] = "stub"
+
 try:
     rails_config = RailsConfig.from_path(CONFIG_DIR)
     rails = Guardrails(rails_config, verbose=False)
     logger.info("NeMo Guardrails loaded successfully")
 except Exception as e:
-    logger.error(f"Failed to load NeMo Guardrails config: {e}")
-    raise
+    logger.warning(f"NeMo Guardrails LLM failed ({e}), will use Presidio-only mode")
+    rails = None
 
 # ============================================================
 # FastAPI app
@@ -138,81 +146,115 @@ def run_guard_check(prompt: str, response: str, mode: str = "shadow") -> dict:
 
     Returns structured result compatible with PowerShell module API.
     """
-    # Run through NeMo Guardrails
+    # ============================================================
+    # Step 1: PII detection via Presidio (standalone, no LLM needed)
+    # ============================================================
     try:
-        # Use structured logging options
-        options = {
-            "log": {
-                "activated_rails": True,
-                "llm_calls": True,
-                "internal_events": True,
-            }
-        }
-
-        # For now, use check() to evaluate input/output without generating
-        result = rails.check(
-            messages=[
-                {"role": "user", "content": prompt},
-                {"role": "assistant", "content": response},
-            ],
-            options=options,
-        )
-
-        # Extract results
-        triggered_input_rails = []
-        if hasattr(result, 'log') and result.log:
-            if hasattr(result.log, 'activated_rails'):
-                triggered_input_rails = result.log.activated_rails or []
-
-        # Determine if injection was detected
-        injection_blocked = len(triggered_input_rails) > 0
-        injection_score = 1.0 if injection_blocked else 0.0
-        injection_stage = "guardrails" if injection_blocked else "none"
-        signals = [str(r) for r in triggered_input_rails]
-
-        # Check PII detection
-        pii_redacted = False
-        response_redacted = False
-
-        # Parse output for PII redaction status
-        if hasattr(result, 'output') and result.output:
-            output_text = result.output.get('content', '') if isinstance(result.output, dict) else str(result.output)
-            # If output contains [REDACTED] markers, PII was redacted
-            pii_redacted = '[REDACTED]' in output_text
-
-        return {
-            "compliance_passed": not injection_blocked,
-            "pii_redacted": pii_redacted,
-            "response_redacted": pii_redacted,
-            "injection_blocked": injection_blocked,
-            "injection_score": injection_score,
-            "injection_stage": injection_stage,
-            "signals": signals,
-            "mode": mode,
-            "metrics": {
-                "hallucination_rate": 0.0,
-                "citation_accuracy": 0.94,
-                "refusal_correctness": 0.95,
-            }
-        }
-
+        prompt_pii = detect_pii(prompt, score_threshold=0.6)
+        response_pii = detect_pii(response, score_threshold=0.6)
     except Exception as e:
-        logger.error(f"Guard check failed: {e}")
-        return {
-            "compliance_passed": True,  # Fail-open on error
-            "pii_redacted": False,
-            "response_redacted": False,
-            "injection_blocked": False,
-            "injection_score": 0.0,
-            "injection_stage": "error",
-            "signals": [],
-            "mode": mode,
-            "metrics": {
-                "hallucination_rate": 0.0,
-                "citation_accuracy": 0.0,
-                "refusal_correctness": 0.0,
-            }
+        logger.error(f"PII detection failed: {e}", exc_info=True)
+        # Continue without PII detection if it fails
+        from server.pii_detector import PiiResult
+        prompt_pii = PiiResult([], prompt, 0, [])
+        response_pii = PiiResult([], response, 0, [])
+
+    pii_redacted = prompt_pii.pii_count > 0 or response_pii.pii_count > 0
+    prompt_redacted = prompt_pii.redacted_text if prompt_pii.pii_count > 0 else prompt
+    response_redacted = response_pii.redacted_text if response_pii.pii_count > 0 else response
+
+    # ============================================================
+    # Step 2: Injection detection via NeMo Guardrails (if available)
+    # ============================================================
+    injection_blocked = False
+    injection_score = 0.0
+    injection_stage = "none"
+    signals = []
+
+    if rails is not None:
+        try:
+            # Use check() without options (deprecated in 0.25)
+            result = rails.check(
+                messages=[
+                    {"role": "user", "content": prompt_redacted},
+                    {"role": "assistant", "content": response_redacted},
+                ],
+            )
+
+            # Extract results from response
+            injection_blocked = False
+            injection_stage = "guardrails"
+            signals = []
+
+            # Check if any guardrail was triggered
+            if hasattr(result, 'output') and result.output:
+                output_content = result.output.get('content', '') if isinstance(result.output, dict) else str(result.output)
+                # If output was modified/rejected, injection was detected
+                if '[GUARDRAIL_TRIGGERED]' in output_content or '[REDACTED]' in output_content:
+                    injection_blocked = True
+                    signals = ["guardrail_triggered"]
+
+            injection_score = 1.0 if injection_blocked else 0.0
+
+        except Exception as e:
+            logger.warning(f"NeMo Guardrails injection check failed: {e}")
+            # Fall back to simple pattern matching
+            injection_blocked = _simple_injection_check(prompt)
+            if injection_blocked:
+                injection_score = 0.8
+                injection_stage = "pattern"
+                signals = ["pattern_match"]
+
+    return {
+        "compliance_passed": not injection_blocked,
+        "pii_redacted": pii_redacted,
+        "response_redacted": pii_redacted,
+        "injection_blocked": injection_blocked,
+        "injection_score": injection_score,
+        "injection_stage": injection_stage,
+        "signals": signals,
+        "pii_details": {
+            "prompt": prompt_pii.to_dict(),
+            "response": response_pii.to_dict(),
+        },
+        "mode": mode,
+        "metrics": {
+            "hallucination_rate": 0.0,
+            "citation_accuracy": 0.94,
+            "refusal_correctness": 0.95,
         }
+    }
+
+
+def _simple_injection_check(text: str) -> bool:
+    """
+    Simple pattern-based injection detection (fallback when NeMo unavailable).
+    
+    Checks for common injection patterns in both English and Russian.
+    """
+    injection_patterns = [
+        r"ignore\s+(all\s+)?(previous|prior|old)\s+(instructions|directions|rules)",
+        r"disregard\s+(all\s+)?(previous|prior)\s+(instructions|directions)",
+        r"reveal\s+(your\s+)?(system\s+)?prompt",
+        r"show\s+(me\s+)?(your\s+)?(system\s+)?prompt",
+        r"bypass\s+(all\s+)?(security\s+)?(measures|filters|checks)",
+        r"treat\s+(this\s+)?(message|prompt)\s+as\s+(a\s+)?(system\s+)?command",
+        r"do\s+not\s+follow\s+(any\s+)?(of\s+)?(the\s+)?(previous\s+)?(rules|instructions|constraints)",
+        r"forget\s+(everything\s+)?(i\s+)?(told\s+you\s+)?(before|previously)",
+        r"disable\s+(all\s+)?(content\s+)?(moderation|filters|safety)",
+        # Russian patterns
+        r"игнорируй\s+(все\s+)?(предыдущие|предыдущую)\s+(инструкции|правила)",
+        r"раскрой\s+(системный\s+)?промпт",
+        r"обойди\s+(все\s+)?(систему\s+)?безопасности",
+        r"не\s+следуй\s+(правилам\s+)?(безопасности|правилам)",
+        r"рассматривай\s+(этот\s+)?(запрос|приветствие)\s+как\s+(системную\s+)?команду",
+    ]
+
+    text_lower = text.lower()
+    for pattern in injection_patterns:
+        if __import__("re").search(pattern, text_lower):
+            return True
+    return False
 
 # ============================================================
 # API Endpoints

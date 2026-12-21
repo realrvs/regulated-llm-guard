@@ -2,23 +2,25 @@
 
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Context.puml
 
-title Context diagram — Guard (runtime AI-governance)
+title Context diagram — Guard (Python + NeMo Guardrails + Presidio)
 
 LAYOUT_LEFT_RIGHT()
 
 Person(user, "Пользователь / CI-пайплайн", "Отправляет промпты и получает результаты проверки compliance")
-Person(compliance, "Compliance-аудитор", "Анализирует audit-логи на соответствие 152-ФЗ")
+Person(compliance, "Compliance-аудитор", "Анализирует structured logs и traces на соответствие 152-ФЗ")
 
 System_Ext(regulated_eval, "regulated-eval", "Статическая оценка LLM при деплое")
-System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для JudgePanel")
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для injection detection (опционально)")
+System_Ext(otel, "OpenTelemetry Collector", "Приём traces для продакшен-аудита")
 
 System_Boundary(guard, "Guard System") {
-    System(guard_system, "Guard", "Runtime AI-governance: PII-redaction, injection filter, judge panel, audit")
+    System(guard_system, "Guard Server", "Python HTTP-сервер: PII-redaction через Presidio, injection detection через NeMo Guardrails")
 }
 
-Rel(user, guard_system, "Проверяет промпты и ответы", "HTTP / CLI")
+Rel(user, guard_system, "HTTP POST /check, GET /policy", "REST API")
 Rel(guard_system, regulated_eval, "Интеграция метрик", "API")
-Rel(guard_system, gigachat, "Оценка ответов", "HTTPS / REST API", "async-only")
-Rel(compliance, guard_system, "Читает audit-логи", "NDJSON export")
+Rel(guard_system, gigachat, "Injection detection (опционально)", "HTTPS / REST API")
+Rel(guard_system, otel, "Отправка traces", "OTLP")
+Rel(compliance, guard_system, "Читает traces.jsonl", "FileSystem / OTLP")
 
 @enduml
