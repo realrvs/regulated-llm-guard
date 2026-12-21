@@ -10,10 +10,10 @@ Tests the FastAPI server endpoints:
 Also runs the 40-prompt benchmark dataset.
 """
 
-import os
 import json
+import os
+
 import pytest
-import httpx
 
 # ============================================================
 # Fixtures
@@ -23,6 +23,7 @@ import httpx
 def test_client():
     """Create test client for FastAPI app."""
     from fastapi.testclient import TestClient
+
     from server.app import app
     return TestClient(app)
 
@@ -35,7 +36,7 @@ def benchmark_dataset():
         "benchmarks",
         "prompt-injection-dataset.json"
     )
-    with open(dataset_path, "r", encoding="utf-8") as f:
+    with open(dataset_path, encoding="utf-8") as f:
         return json.load(f)
 
 # ============================================================
