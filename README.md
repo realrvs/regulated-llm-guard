@@ -126,6 +126,26 @@ User Prompt → PII Detector (Presidio + regex) → Injection Filter (NeMo Guard
 2. **Injection Detection:** NeMo Guardrails rails (если LLM доступен) + pattern matching fallback
 3. **Structured Logging:** FileSystem adapter (JSONL) или OpenTelemetry (OTLP)
 
+## Архитектура (C4)
+
+C4 диаграммы генерируются CI из PlantUML и публикуются в [`docs`](https://github.com/realrvs/regulated-llm-guard/tree/docs) branch.
+
+### Context
+
+![Context Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Context.png)
+
+### Container
+
+![Container Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Container.png)
+
+### Component
+
+![Component Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Guard_Component.png)
+
+### Исходники
+
+PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/)
+
 ## Установка
 
 ### Требования
