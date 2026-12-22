@@ -1,0 +1,25 @@
+@startuml Cascade_Context
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Context.puml
+
+title Context diagram — Cascade (multi-level filtering for regulated LLM domains)
+
+LAYOUT_LEFT_RIGHT()
+
+Person(user, "Пользователь / CI-пайплайн", "Отправляет промпты и получает результаты проверки PII + injection")
+Person(compliance, "Compliance-аудитор", "Анализирует structured logs и traces на соответствие 152-ФЗ")
+
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для L3-проверки (только uncertain cases ~5%)")
+System_Ext(otel, "OpenTelemetry Collector", "Приём traces для продакшен-аудита")
+
+System_Boundary(cascade, "Cascade System") {
+    System(cascade_server, "Cascade Server", "Python HTTP-сервер: L1 (regex) → L2 (Prompt Guard 2) → L3 (LLM) с parallel PII+L1")
+}
+
+Rel(user, cascade_server, "HTTP POST /check", "REST API")
+Rel(cascade_server, gigachat, "L3-проверка (uncertain cases ~5%)", "HTTPS / REST API")
+Rel(cascade_server, otel, "Отправка traces", "OTLP")
+Rel(compliance, otel, "Читает traces", "OTLP / Tempo")
+Rel(compliance, cascade_server, "GET /report", "REST API")
+
+@enduml

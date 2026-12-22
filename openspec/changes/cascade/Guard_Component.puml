@@ -1,0 +1,57 @@
+@startuml Cascade_Component
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Component.puml
+
+title Component diagram — Cascade Server (multi-level filtering)
+
+LAYOUT_LEFT_RIGHT()
+
+Container_Boundary(cascade_server, "Cascade Server", "Python 3.10+ / FastAPI") {
+    Component(app, "FastAPI App", "REST API: /check, /policy, /report, /health")
+    Component(orchestrator, "Cascade Orchestrator", "L1 ∥ PII → L2 → L3, fallback на L2 при timeout")
+    Component(l1_filter, "L1 Fast Filter", "Regex + checksum: ИНН/SNILS, obvious injection <5ms")
+    Component(l2_classifier, "L2 Classifier", "Prompt Guard 2 86M: semantic injection detection ~74ms")
+    Component(l3_checker, "L3 LLM Check", "NeMo Guardrails + GigaChat: uncertain cases 300-1500ms")
+    Component(pii_detector, "PII Detector", "Presidio (EN) + regex (RU): redaction before L2")
+    Component(tool_guard, "Tool Surface Guard", "Schema validation + PII sanitization + range validation")
+    Component(config_loader, "Config Loader", "YAML: cascade thresholds, L2 score thresholds, feature flags")
+    Component(metrics, "Metrics Collector", "Prometheus: cascade_l1/l2/l3_duration, level_triggered")
+    Component(tracer, "Trace Writer", "OpenTelemetry → Tempo: W3C traceparent, cascade-level spans")
+    Component(logger, "Structured Logger", "JSONL → Loki: cascade.check.started/completed")
+}
+
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для L3-проверки")
+
+Rel(app, config_loader, "Загружает", "YAML")
+Rel(app, orchestrator, "Вызывает", "внутренний вызов")
+
+' Parallel execution: PII + L1 + Tool Guard одновременно
+Rel(orchestrator, pii_detector, "detect_pii(prompt)", "asyncio.gather")
+Rel(orchestrator, l1_filter, "check_injection(prompt)", "asyncio.gather")
+Rel(orchestrator, tool_guard, "validate_tool_call(response)", "asyncio.gather")
+
+' PII completes → redacted_prompt → L2 (not L1!)
+Rel(pii_detector, l2_classifier, "redacted_prompt", "asyncio.gather завершён")
+
+' Cascade orchestration: L1 → L2 (uncertain) → L3 (uncertain)
+Rel(orchestrator, l2_classifier, "check_injection(redacted_prompt) [если uncertain]", "score 0.01-0.05")
+Rel(orchestrator, l3_checker, "check_injection_llm(redacted_prompt) [если uncertain]", "score 0.03-0.05")
+
+' L3 calls GigaChat
+Rel(l3_checker, gigachat, "LLM-проверка", "HTTPS / REST API, timeout 5s")
+
+' Fallback: orchestrator использует L2 result при timeout L3 (не clear!)
+Rel(orchestrator, l2_classifier, "fallback: использовать l2_result.blocked", "при timeout/ошибка L3, НЕ clear")
+
+' Observability
+Rel(orchestrator, metrics, "Записывает метрики", "Prometheus counters/histograms")
+Rel(orchestrator, tracer, "Записывает spans", "OTel → Tempo")
+Rel(orchestrator, logger, "Записывает логи", "JSONL → Loki")
+
+Note right of l3_checker
+  При timeout L3 (5s):
+  orchestrator использует
+  l2_result.blocked (не clear!)
+end note
+
+@enduml

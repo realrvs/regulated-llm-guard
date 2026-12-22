@@ -1,0 +1,55 @@
+@startuml Cascade_Container
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Container.puml
+
+title Container diagram — Cascade (multi-level filtering for regulated LLM domains)
+
+LAYOUT_LEFT_RIGHT()
+
+Person(user, "Пользователь / CI-пайплайн", "Отправляет промпты и получает результаты проверки compliance")
+
+System_Boundary(cascade, "Cascade System") {
+    Container(server, "FastAPI Server", "Python 3.10+", "HTTP-сервер: принимает POST /check, GET /policy, GET /report, GET /health")
+    Container(l1, "L1 Fast Filter", "Python + regex", "Regex-детекция PII и injection <5ms, deterministic, no external deps")
+    Container(l2, "L2 Classifier", "Python + Prompt Guard 2", "Семантическая детекция инъекций ~74ms, FPR 3.6%")
+    Container(l3, "L3 LLM Check", "NeMo Guardrails + GigaChat", "LLM-проверка только для uncertain cases (score 0.03-0.05)")
+    Container(pii, "PII Detector", "Presidio + regex", "Обнаружение и redaction PII: ИНН/SNILS/email/phone/credit card")
+    Container(tool_guard, "Tool Surface Guard", "Python + custom validation", "Schema validation + PII sanitization + range validation для tool outputs")
+    ContainerDb(config, "Config Store", "YAML", "config.yml: cascade thresholds, L2 score thresholds, feature flags")
+}
+
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для L3-проверки")
+System_Ext(prometheus, "Prometheus", "RED-метрики, latency histograms")
+System_Ext(loki, "Loki", "Structured logs (JSONL)")
+System_Ext(tempo, "Tempo", "Distributed traces (W3C traceparent)")
+
+Rel(user, server, "HTTP POST /check", "REST API")
+
+' Parallel PII + L1 + Tool Guard (orchestrator → all three simultaneously)
+Rel(server, pii, "detect_pii(prompt) [async]", "внутренний вызов")
+Rel(server, l1, "check_injection(prompt) [async]", "внутренний вызов")
+Rel(server, tool_guard, "validate_tool_call(response) [async]", "внутренний вызов")
+
+' L2 receives redacted_prompt from PII (after PII completes)
+Rel_Back(pii, l2, "redacted_prompt", "PII завершён ДО L2")
+
+' Cascade: L1 → L2 (uncertain) → L3 (uncertain) — orchestrated by server
+Rel(server, l2, "check_injection(redacted_prompt) [если uncertain]", "score 0.01-0.05")
+Rel(server, l3, "check_injection_llm(redacted_prompt) [если uncertain]", "score 0.03-0.05")
+
+' L3 calls GigaChat
+Rel(l3, gigachat, "LLM-проверка", "HTTPS / REST API, timeout 5s")
+
+' Config and observability
+Rel(server, config, "Читает thresholds", "YAML")
+Rel(server, prometheus, "Метрики", "auto-instrumentation")
+Rel(server, loki, "Structured logs", "JSONL append")
+Rel(server, tempo, "Traces", "OTLP / W3C traceparent")
+
+Note right of l3
+  Fallback: при timeout L3
+  используется L2 result,
+  НЕ clear (ADR-005)
+end note
+
+@enduml
