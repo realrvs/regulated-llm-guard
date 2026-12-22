@@ -260,6 +260,72 @@ pytest tests/ -v
 
 > Полный отчёт: [`benchmarks/benchmark-gigachat-report.json`](benchmarks/benchmark-gigachat-report.json)
 
+## Наблюдаемость (Observability)
+
+Observability by Design: каждый сигнал проектируется вместе с фичей, проверяется в тестах, верифицируется в apply.md.
+
+### Стек
+
+| Тип сигнала | Backend | Collector |
+|-------------|---------|-----------|
+| Metrics | Prometheus | OTel Collector |
+| Logs | Loki | OTel Collector |
+| Traces | Tempo | OTel Collector |
+| Визуализация | Grafana | Unified dashboard |
+
+### SLO
+
+| SLO | Целевое значение | Как измеряется |
+|-----|------------------|----------------|
+| Latency p95 | ≤ 500ms | `http_server_request_duration_seconds` p95 |
+| Error rate | ≤ 1% | `http_server_requests_total{status_code="5xx"}` / total |
+| Availability | ≥ 99% | `http_server_requests_total` uptime |
+
+### Сигналы
+
+| Сигнал | Тип | Когда создаётся | Обязательные атрибуты |
+|--------|-----|-----------------|----------------------|
+| `http_server_request_duration_seconds` | metric (histogram) | каждый HTTP-запрос | `http.method`, `http.route`, `http.status_code`, `trace_id` |
+| `guard_pii_detected_total` | metric (counter) | обнаружен PII | `pii_entities` |
+| `guard_injection_blocked_total` | metric (counter) | обнаружена injection | `injection_engine` |
+| `guard.check.completed` | log (structured) | проверка завершена | `trace_id`, `prompt.length`, `pii.count`, `injection.blocked` |
+| `security.pii.redacted` | log (audit) | PII redacted | `trace_id`, `pii_entities`, `field.name` |
+| `security.injection.detected` | log (audit) | injection обнаружен | `trace_id`, `injection_engine`, `signals` |
+| `guard.check` | span | обработка запроса | `prompt.length`, `pii.count`, `injection.blocked`, `trace_id` |
+
+### Корреляция
+
+- W3C `traceparent` пробрасывается через все HTTP-вызовы
+- `trace_id` присутствует в каждом логе и `ErrorResponse`
+- При отсутствии `traceparent` — генерируется новый UUID v4
+
+### Redaction Policy
+
+- Все сигналы с PII помечены `pii: true`
+- PII redaction применяется **до** записи в логи и отправки в LLM
+- В телеметрии нет сырых PII-значений — только `pii_entities: ["INN_RU"]`
+- Проверка: тест `TC-020` — 0 сырых PII в JSONL/OTLP
+
+### Grafana Dashboard
+
+Дашборд покрывает:
+- RED-метрики (Rate, Errors, Duration) для `/check`
+- Бизнес-метрики: `guard_pii_detected_total`, `guard_injection_blocked_total`
+- SLO-панель: p95 latency, error rate, availability
+- Audit-лог: `security.pii.redacted`, `security.injection.detected`
+
+### Локальная настройка
+
+```bash
+# Запуск с Prometheus + Grafana + Loki + Tempo
+docker-compose up --build
+
+# Grafana: http://localhost:3000 (admin/admin)
+# Prometheus: http://localhost:9090
+# Loki: http://localhost:3100
+# Tempo: http://localhost:3200
+```
+
 ## Adversarial Testing
 
 Датасет: 20 injection + 20 clean prompts (EN + RU).
