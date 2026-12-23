@@ -387,16 +387,34 @@ class CascadeOrchestrator:
         pii_duration = (time.time() - pii_start) * 1000
         metrics.pii_duration_ms = pii_duration
 
-        pii_detected = pii_result.pii_count > 0
         pii_count = pii_result.pii_count
-        pii_entities = pii_result.pii_entities
+        pii_entities = list(pii_result.pii_entities)
         redacted_prompt = pii_result.redacted_text
-        redacted_response = pii_result.redacted_text
+        redacted_response = pii_result.redacted_response
 
         l1_start = time.time()
-        l1_score, l1_signals = self.l1.check(redacted_prompt)
+        l1_score_prompt, l1_signals_prompt = self.l1.check(redacted_prompt)
+        l1_score_response, l1_signals_response = self.l1.check(redacted_response)
         l1_duration = (time.time() - l1_start) * 1000
         metrics.l1_duration_ms = l1_duration
+
+        # Collect PII entities from L1 signals too
+        for sig in l1_signals_prompt + l1_signals_response:
+            if sig.startswith("pii:"):
+                entity = sig[4:]
+                if entity not in pii_entities:
+                    pii_entities.append(entity)
+                    pii_count += 1
+
+        pii_detected = pii_count > 0
+
+        # Take the higher score between prompt and response
+        if l1_score_prompt >= l1_score_response:
+            l1_score = l1_score_prompt
+            l1_signals = l1_signals_prompt
+        else:
+            l1_score = l1_score_response
+            l1_signals = l1_signals_response
         signals.extend(l1_signals)
 
         # Step 2: Cascade L1 → L2 → L3
@@ -485,12 +503,16 @@ class CascadeOrchestrator:
         redacted_prompt = (
             prompt_pii.redacted_text if prompt_pii.pii_count > 0 else prompt
         )
+        redacted_response = (
+            response_pii.redacted_text if response_pii.pii_count > 0 else response
+        )
 
         return CascadePiiResult(
             detected_entities=[],
             redacted_text=redacted_prompt,
             pii_count=pii_count,
             pii_entities=pii_entities,
+            redacted_response=redacted_response,
         )
 
 
@@ -503,11 +525,13 @@ class CascadePiiResult:
         redacted_text: str,
         pii_count: int,
         pii_entities: list[str],
+        redacted_response: str = "",
     ):
         self.detected_entities = detected_entities
         self.redacted_text = redacted_text
         self.pii_count = pii_count
         self.pii_entities = pii_entities
+        self.redacted_response = redacted_response
 
     def to_dict(self) -> dict:
         return {
