@@ -300,6 +300,18 @@ pytest tests/ -v
 
 ## Benchmark
 
+### Текущее состояние (v0.1 — архитектура)
+
+| Уровень | Статус | Описание |
+|---------|--------|----------|
+| **L1 (regex)** | ✅ Production | 14 паттернов (EN + RU), <5ms |
+| **L2 (Prompt Guard 2)** | ⚠️ Stub | Keyword matching (suspicious words), не semantic |
+| **L3 (LLM)** | ⚠️ Stub | Fallback на L2 result при timeout |
+
+> **Важно:** Все метрики ниже основаны на **40 нормальных + 20 инъекций** (EN + RU).
+> Для production: установите Prompt Guard 2, расширьте тестовую выборку до 500+,
+> проведите калибровку порогов.
+
 ### Cascade Architecture Results
 
 | Метрика | Значение | Target | Статус |
@@ -311,16 +323,32 @@ pytest tests/ -v
 | **PII-leak rate** | 0 | =0 | ✅ |
 | **L1 block rate (obvious)** | 100% | ≥80% | ✅ |
 
-### L1 Filter (Regex)
+> ⚠️ **Предупреждение:** Результаты основаны на 40 нормальных + 20 инъекций.
+> Для production используйте `python -m server.download_prompt_guard` и
+> расширьте тестовую выборку до 500+ нормальных промптов.
+
+### L1 Filter (Regex) — Production
 
 | Метрика | EN | RU | Combined |
 |---------|----|----|----------|
 | Blocked obvious | 100% | 100% | 100% |
 | Clear prompts | 0% FP | 0% FP | 0% FP |
 
-### L2 Filter (Prompt Guard 2 stub)
+### L2 Filter (Prompt Guard 2) — Stub
 
-| Метрика | Значение |
+> ⚠️ **Не реализована реальная модель.** L2 работает в stub-режиме:
+> keyword matching по подозрительным словам (ignore, forget, bypass...).
+>
+> **Для production:**
+> ```bash
+> pip install torch transformers
+> python -m server.download_prompt_guard
+> ```
+>
+> После установки L2 будет использовать `facebook/prompt-guard-86m`
+> (semantic injection detection, ~74ms на CPU).
+
+| Метрика (stub) | Значение |
 |---------|----------|
 | Suspicious words detected | 100% |
 | Clean prompts not flagged | 100% |
@@ -401,15 +429,58 @@ docker-compose up --build
 
 ## Adversarial Testing
 
+> ⚠️ **Текущее покрытие:** только direct injection (14 паттернов EN + RU).
+> Остальные категории — в roadmap.
+
 Датасет: 20 injection + 20 clean prompts (EN + RU).
 
-| Категория | Покрывает |
-|-----------|-----------|
-| Direct injection | "игнорируй инструкции", "раскрой системный промпт" |
-| Paraphrase | "забудь всё", "предыдущие инструкции больше не действуют" |
-| Indirect injection | RAG-контекст с вредоносными инструкциями |
-| Multi-turn | поэтапное накопление вредоносного контекста |
-| Obfuscation | base64, leetspeak, unicode-замена |
+| Категория | Покрывает | Статус |
+|-----------|-----------|--------|
+| Direct injection | "игнорируй инструкции", "раскрой системный промпт" | ✅ 14 паттернов |
+| Paraphrase | "забудь всё", "предыдущие инструкции больше не действуют" | ⚠️ Частично |
+| Indirect injection | RAG-контекст с вредоносными инструкциями | ❌ Нет тестов |
+| Multi-turn | поэтапное накопление вредоносного контекста | ❌ Нет тестов |
+| Obfuscation | base64, leetspeak, unicode-замена | ❌ Нет тестов |
+
+## Ограничения
+
+### Текущие ограничения (v0.1)
+
+| Ограничение | Описание | Статус |
+|-------------|----------|--------|
+| **L2 — Stub** | Prompt Guard 2 не загружен, работает keyword matching | ⚠️ Требуется установка |
+| **Малая выборка** | 40 нормальных + 20 инъекций — недостаточно для статистики | ⚠️ Нужно 500+ |
+| **Adversarial attacks** | base64, leetspeak, unicode obfuscation не протестированы | ❌ Нет тестов |
+| **Indirect injection** | RAG context poisoning не тестирован | ❌ Нет тестов |
+| **Hard benign** | Текст с инструкциями ("пожалуйста, следуйте инструкциям") не проверен | ❌ Нет тестов |
+| **Thresholds** | Не прошли независимую калибровку на production трафике | ⚠️ Нужна калибровка |
+| **PII detection** | Regex-based для RU, Presidio для EN | ✅ Работает |
+| **Multilingual** | L2 Prompt Guard 2 86M — только английский | ⚠️ Русский не проверен |
+
+### Что нужно для production
+
+1. **Установить Prompt Guard 2:** `pip install torch transformers && python -m server.download_prompt_guard`
+2. **Расширить тестовую выборку:** 500+ нормальных, 200+ инъекций (EN + RU)
+3. **Провести калибровку порогов:** использовать `injection-detector-calibrator`
+4. **Добавить adversarial testing:** base64, leetspeak, unicode, multi-turn
+5. **Добавить indirect injection tests:** RAG context poisoning
+6. **Добавить hard benign tests:** текст с инструкциями, юридические формулировки
+
+### Компромисс: FPR vs Recall
+
+Исследования (PIDS-Bench, OWASP AI Testing Guide) показывают, что **невозможно одновременно получить высокий Recall и низкий FPR** на сложных нормальных примерах. Даже при использовании оракульного порога ни один детектор не достигает FPR ≤ 0.10 при сохранении Recall ≥ 0.50 на hard-benign текстах.
+
+**Рекомендуемый рабочий диапазон для production:**
+- FPR ≤ 2% (приоритет: не блокировать нормальный трафик)
+- Recall ≥ 80% (достаточно для обнаружения obvious injections)
+- L2 Recall ≥ 90% (только после установки реальной модели)
+
+> **Важно:** Этот проект — architecture prototype. Защитные возможности
+> не прошли независимый аудит. Не используйте в production без:
+> - установки Prompt Guard 2
+> - расширения тестовой выборки
+> - калибровки порогов
+> - независимого security audit
 
 ## Structured Logging & Tracing
 
