@@ -166,7 +166,7 @@ C4 диаграммы генерируются CI из PlantUML и публик�
 
 ### Исходники
 
-PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/)
+PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) и [`openspec/changes/cascade/*.puml`](openspec/changes/cascade/)
 
 ## CI/CD Pipeline
 
