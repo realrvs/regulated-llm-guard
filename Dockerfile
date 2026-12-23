@@ -9,7 +9,12 @@ LABEL org.opencontainers.image.title="RegulatedLLMGuard" \
 
 WORKDIR /app
 
-# Install dependencies
+# Install system dependencies for transformers/spacy
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
 COPY python/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
@@ -18,14 +23,15 @@ COPY python/server/ ./server/
 COPY python/configs/ ./configs/
 COPY python/pyproject.toml .
 
-# Create logs directory
-RUN mkdir -p /app/logs
+# Create logs and models directories
+RUN mkdir -p /app/logs /app/models
 
 # Default config
 ENV GUARD_PORT=8000
 ENV GUARD_HOST=0.0.0.0
 ENV GUARD_CONFIG_DIR=./configs
 ENV GUARD_MODE=shadow
+ENV TRANSFORMERS_CACHE=/app/models
 
 EXPOSE ${GUARD_PORT}
 
