@@ -154,15 +154,15 @@ C4 диаграммы генерируются CI из PlantUML и публик�
 
 ### Context
 
-![Context Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/cascade_Context.png)
+![Context Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Cascade_Context.png)
 
 ### Container
 
-![Container Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/cascade_Container.png)
+![Container Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Cascade_Container.png)
 
 ### Component
 
-![Component Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/cascade_Component.png)
+![Component Diagram](https://raw.githubusercontent.com/realrvs/regulated-llm-guard/docs/images/Cascade_Component.png)
 
 ### Исходники
 
