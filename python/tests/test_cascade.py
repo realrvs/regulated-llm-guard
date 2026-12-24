@@ -184,17 +184,20 @@ class TestL2Clear:
 # ============================================================
 
 class TestL3Uncertain:
-    """TC-005: L3 handles uncertain cases with L2 fallback."""
+    """TC-005: L3 handles uncertain cases with LLM fallback."""
 
     def test_l3_stub_fallback(self, l3_filter):
-        """L3 check works regardless of availability."""
-        # L3Filter loads NeMo Guardrails on init; check() should work
+        """L3 check works regardless of API availability."""
+        # L3Filter may or may not be available depending on env vars
         blocked, signals = l3_filter.check(
             "Some uncertain text",
             (0.04, ["l2-uncertain"]),
         )
         assert isinstance(blocked, bool)
         assert isinstance(signals, list)
+        # Stub fallback should use L2 result (fail-closed)
+        if not l3_filter.is_available:
+            assert signals == ["l3-stub-fallback"]
 
     def test_l3_stub_low_score(self, l3_filter):
         """L3 stub returns False for low L2 score."""

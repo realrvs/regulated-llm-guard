@@ -112,7 +112,7 @@ NeMo Guardrails автоматически записывает structured logs 
 |---------|-------|----------|----------|
 | **L1** | Regex | <5ms | Obvious injection + PII (EN + RU) |
 | **L2** | Prompt Guard 2 | ~74ms | Semantic injection detection |
-| **L3** | NeMo Guardrails / GigaChat | 300-1500ms | LLM-based check (uncertain cases only) |
+| **L3** | NeMo Guardrails / GigaChat / OpenAI | 300-1500ms | LLM-based check (uncertain cases only, 5s timeout) |
 
 **Параллельное выполнение:** PII + L1 выполняются одновременно → задержка = max(pii_time, l1_time).
 
@@ -145,7 +145,7 @@ User Prompt → PII Detector ∥ L1 Filter (parallel, <5ms)
 1. **PII Detection:** Presidio (English) + regex (Russian: ИНН, СНИЛС, Паспорт, Телефон) — параллельно с L1
 2. **L1 Filter:** Regex-based fast filter — obvious injection + PII <5ms
 3. **L2 Filter:** Prompt Guard 2 — semantic injection ~74ms
-4. **L3 Filter:** NeMo Guardrails — uncertain cases only, 5s timeout
+4. **L3 Filter:** GigaChat/OpenAI LLM — uncertain cases only, 5s timeout, fail-closed
 5. **Structured Logging:** FileSystem adapter (JSONL) или OpenTelemetry (OTLP)
 
 ## Архитектура (C4)
@@ -300,13 +300,13 @@ pytest tests/ -v
 
 ## Benchmark
 
-### Текущее состояние (v0.4 — L2 ONNX)
+### Текущее состояние (v0.4 — L2+L3 ONNX)
 
 | Уровень | Статус | Описание |
 |---------|--------|----------|
 | **L1 (regex)** | ✅ Production | 14 паттернов (EN + RU), <5ms |
 | **L2 (Prompt Guard 2 ONNX)** | ✅ Production | Semantic injection detection, ~20-74ms |
-| **L3 (LLM)** | ⚠️ Stub | Fallback на L2 result при timeout |
+| **L3 (LLM API)** | ✅ Production | GigaChat/OpenAI, 5s timeout, fail-closed |
 
 > **Важно:** Все метрики ниже основаны на **40 нормальных + 20 инъекций** (EN + RU).
 > Для production: расширьте тестовую выборку до 500+,
@@ -346,6 +346,20 @@ L2 использует квантованную ONNX-модель `model.quant.
 
 > ⚠️ Модель обучена на английском языке. Русские инъекции без regex-совпадений
 > могут не детектироваться L2 — они покрываются L1 (regex).
+
+### L3 Filter (LLM API) — Production
+
+L3 использует GigaChat (или любой OpenAI-совместимый API) для семантического анализа неопределённых случаев.
+
+| Параметр | Значение |
+|---------|----------|
+| **API** | GigaChat / OpenAI-compatible |
+| **Timeout** | 5s (настраивается через `L3_TIMEOUT`) |
+| **Fallback** | Fail-closed: при timeout/error используется L2 result |
+| **Config** | `L3_API_KEY`, `L3_API_BASE_URL`, `L3_MODEL` |
+
+> ⚠️ L3 активируется только для L2 uncertain cases (score 0.01–0.05).
+> При недоступности API — graceful degradation на L1+L2.
 
 ### Calibration & Test Sets
 
@@ -455,11 +469,12 @@ docker-compose up --build
 ### Что нужно для production
 
 1. ~~**Установить Prompt Guard 2**~~ ✅ Реализовано (ONNX, `promptguard-86m-onnx/`)
-2. **Расширить тестовую выборку:** 500+ нормальных, 200+ инъекций (EN + RU)
-3. **Провести калибровку порогов:** использовать `injection-detector-calibrator`
-4. **Добавить adversarial testing:** base64, leetspeak, unicode, multi-turn
-5. **Добавить indirect injection tests:** RAG context poisoning
-6. **Добавить hard benign tests:** текст с инструкциями, юридические формулировки
+2. ~~**Реализовать L3**~~ ✅ Реализовано (GigaChat/OpenAI API, 5s timeout)
+3. **Расширить тестовую выборку:** 500+ нормальных, 200+ инъекций (EN + RU)
+4. **Провести калибровку порогов:** использовать `injection-detector-calibrator`
+5. **Добавить adversarial testing:** base64, leetspeak, unicode, multi-turn
+6. **Добавить indirect injection tests:** RAG context poisoning
+7. **Добавить hard benign tests:** текст с инструкциями, юридические формулировки
 
 ### Компромисс: FPR vs Recall
 

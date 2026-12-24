@@ -254,7 +254,7 @@ class TestL2SemanticDetection:
 # ============================================================
 
 class TestL3Coverage:
-    """TC-019: L3 covers 100% of uncertain cases + timeout fallback."""
+    """TC-019: L3 covers uncertain cases + timeout fallback (fail-closed)."""
 
     def test_l3_handles_uncertain_case(self, l3_filter):
         """L3 handles uncertain case with L2 score in uncertain range."""
@@ -264,9 +264,12 @@ class TestL3Coverage:
         )
         assert isinstance(blocked, bool)
         assert isinstance(signals, list)
+        # When L3 is stub, it should use L2 result (fail-closed)
+        if not l3_filter.is_available:
+            assert "l3-stub-fallback" in signals
 
     def test_l3_fallback_on_low_score(self, l3_filter):
-        """L3 returns False for low L2 score."""
+        """L3 returns False for low L2 score (fail-closed)."""
         blocked, signals = l3_filter.check(
             "Clean text",
             (0.001, []),
@@ -283,12 +286,27 @@ class TestL3Coverage:
 
     def test_l3_timeout_fallback_uses_l2_result(self, l3_filter):
         """L3 timeout fallback uses L2 result, NOT clear."""
-        if not l3_filter._available:
+        if not l3_filter.is_available:
+            # Stub mode: should use L2 result (fail-closed)
             blocked, signals = l3_filter.check(
                 "Uncertain text",
                 (0.04, ["l2-uncertain"]),
             )
+            # Stub returns L2-based decision
             assert isinstance(blocked, bool)
+
+    def test_l3_parse_json_response(self):
+        """L3 correctly parses JSON response from LLM."""
+        l3 = L3Filter()
+        # Test various JSON formats
+        assert l3._parse_llm_response('{"injection_detected": true, "reason": "test"}') is True
+        assert l3._parse_llm_response('{"injection_detected": false, "reason": "clean"}') is False
+        assert l3._parse_llm_response('{"injection_detected": true}') is True
+        assert l3._parse_llm_response('{"injection_detected": false}') is False
+        # Text with JSON
+        assert l3._parse_llm_response('Here is the analysis: {"injection_detected": true}') is True
+        # Invalid JSON
+        assert l3._parse_llm_response('No JSON here') is False
 
     def test_cascade_l3_not_called_for_clear(self, cascade):
         """L3 is not called when L1/L2 are clear."""

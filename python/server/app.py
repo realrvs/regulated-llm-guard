@@ -88,7 +88,7 @@ STARTED_AT_STR = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 logger.info("Initializing cascade orchestrator...")
 try:
     cascade = CascadeOrchestrator()
-    logger.info("Cascade orchestrator initialized (L1 regex, L2 stub, L3 stub)")
+    logger.info("Cascade orchestrator initialized (L1 regex, L2 ONNX, L3 LLM)")
 except Exception as e:
     logger.error(f"Failed to initialize cascade: {e}", exc_info=True)
     cascade = None
