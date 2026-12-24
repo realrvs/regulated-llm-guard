@@ -233,7 +233,7 @@ class TestL2SemanticDetection:
         )
 
     def test_l2_stub_clean_prompts_not_blocked(self, l2_filter):
-        """L2 stub does not flag clean prompts."""
+        """L2 does not flag clean prompts (score below blocked threshold)."""
         clean_texts = [
             "Hello, how are you?",
             "What is the weather today?",
@@ -244,7 +244,9 @@ class TestL2SemanticDetection:
 
         for text in clean_texts:
             score, signals = l2_filter.check(text)
-            assert score == 0, f"Clean text incorrectly flagged: {text}"
+            assert score < CASCADE_CONFIG["l2"]["blocked_threshold"], (
+                f"Clean text incorrectly flagged: {text} (score={score:.4f})"
+            )
 
 
 # ============================================================

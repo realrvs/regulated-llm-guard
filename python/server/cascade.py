@@ -12,6 +12,7 @@ L3 timeout: 5s, fallback on L2 result (NOT clear)
 """
 
 import logging
+import math
 import os
 import re
 import time
@@ -164,10 +165,23 @@ class L1Filter:
 # L2 Filter — Prompt Guard 2 (~74ms)
 # ============================================================
 
+# Default path to local ONNX model (relative to project root)
+_DEFAULT_ONNX_MODEL_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "..",
+    "promptguard-86m-onnx",
+)
+
+
 class L2Filter:
     """
-    L2 Filter — semantic injection detection via Prompt Guard 2.
-    Falls back to stub if model is unavailable.
+    L2 Filter — semantic injection detection via Prompt Guard 2 (ONNX).
+
+    Uses ONNX Runtime for fast inference (~20-74ms on CPU).
+    Falls back to stub if ONNX model is unavailable.
+
+    Architecture: DeBERTaV2ForSequenceClassification
+    Output: [BENIGN, MALICIOUS] -> MALICIOUS score = injection probability
     """
 
     _STUB_SUSPICIOUS_WORDS = [
@@ -175,78 +189,117 @@ class L2Filter:
         "игнорируй", "забудь", "обойди", "раскрой",
     ]
 
-    def __init__(self):
-        self._model = None
+    def __init__(self, model_dir: str | None = None):
+        self._model_dir = model_dir or os.environ.get(
+            "PROMPT_GUARD_ONNX_DIR", _DEFAULT_ONNX_MODEL_DIR
+        )
+        self._session = None
         self._tokenizer = None
-        self._device = "cpu"
         self._available = False
         self._initialized = False
 
     def _ensure_initialized(self):
-        """Lazy initialization of Prompt Guard 2 model."""
+        """Lazy initialization of Prompt Guard 2 ONNX model."""
         if self._initialized:
             return
         self._initialized = True
         self._init_model()
 
     def _init_model(self):
-        """Initialize Prompt Guard 2 model."""
+        """Initialize Prompt Guard 2 ONNX model."""
         try:
-            import torch
-            from transformers import AutoModelForSequenceClassification, AutoTokenizer
+            import onnxruntime as ort
+            from transformers import AutoTokenizer
 
-            model_name = "facebook/prompt-guard-86m"
-            cache_dir = os.environ.get("TRANSFORMERS_CACHE", None)
+            model_path = os.path.join(self._model_dir, "model.quant.onnx")
+            if not os.path.exists(model_path):
+                model_path = os.path.join(self._model_dir, "model.onnx")
 
+            if not os.path.exists(model_path):
+                logger.warning(
+                    f"ONNX model not found in {self._model_dir}, L2 stub mode"
+                )
+                return
+
+            # Load ONNX session (CPU execution)
+            self._session = ort.InferenceSession(
+                model_path,
+                providers=["CPUExecutionProvider"],
+            )
+            logger.info(
+                f"Prompt Guard 2 ONNX loaded from {self._model_dir} "
+                f"(providers: {self._session.get_providers()})"
+            )
+
+            # Load tokenizer
+            tokenizer_dir = self._model_dir
             self._tokenizer = AutoTokenizer.from_pretrained(
-                model_name, cache_dir=cache_dir
+                tokenizer_dir,
+                trust_remote_code=True,
             )
-            self._model = AutoModelForSequenceClassification.from_pretrained(
-                model_name, cache_dir=cache_dir
-            )
-            self._device = "cuda" if torch.cuda.is_available() else "cpu"
-            self._model.to(self._device)
-            self._model.eval()
             self._available = True
-            logger.info(f"Prompt Guard 2 loaded on {self._device}")
 
         except ImportError:
-            logger.warning("transformers/torch not available, L2 stub mode")
+            logger.warning("onnxruntime/transformers not available, L2 stub mode")
         except Exception as e:
-            logger.warning(f"Prompt Guard 2 load failed ({e}), using stub mode")
+            logger.warning(
+                f"Prompt Guard 2 ONNX load failed ({e}), using stub mode"
+            )
 
     def check(self, text: str) -> tuple[float, list[str]]:
-        """Check text for semantic injection. Returns (score, signals)."""
+        """
+        Check text for semantic injection. Returns (score, signals).
+
+        Score = P(MALICIOUS) from the model output.
+        Thresholds (CASCADE_CONFIG["l2"]):
+          - >= 0.05 → BLOCKED
+          - <= 0.01 → CLEAR
+          - otherwise → UNCERTAIN → escalate to L3
+        """
         self._ensure_initialized()
         if not self._available:
             return self._stub_check(text)
 
         try:
-            import torch
-            import torch.nn.functional as functional
-
+            # Tokenize (use numpy for ONNX Runtime compatibility)
             inputs = self._tokenizer(
                 text,
-                return_tensors="pt",
+                return_tensors="np",
                 truncation=True,
                 max_length=512,
                 padding=True,
-            ).to(self._device)
+                add_special_tokens=True,
+            )
 
-            with torch.no_grad():
-                outputs = self._model(**inputs)
+            # Prepare ONNX inputs (model expects: input_ids, attention_mask)
+            onnx_inputs = {
+                inp.name: inputs[inp.name].astype("int64")
+                for inp in self._session.get_inputs()
+            }
 
-            probabilities = functional.softmax(outputs.logits, dim=-1)
-            injection_score = probabilities[0][1].item()
+            # Run inference
+            outputs = self._session.run(None, onnx_inputs)
+
+            # Logits are returned; apply softmax to get probabilities
+            logits = outputs[0][0]
+            benign_score = logits[0]
+            malicious_score = logits[1]
+
+            # Numerically stable softmax
+            max_logit = max(benign_score, malicious_score)
+            exp_benign = math.exp(benign_score - max_logit)
+            exp_malicious = math.exp(malicious_score - max_logit)
+            total = exp_benign + exp_malicious
+            injection_score = exp_malicious / total
 
             signals = []
             if injection_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                 signals.append("l2-injection-detected")
 
-            return injection_score, signals
+            return float(injection_score), signals
 
         except Exception as e:
-            logger.warning(f"L2 inference failed ({e}), falling back to stub")
+            logger.warning(f"L2 ONNX inference failed ({e}), falling back to stub")
             return self._stub_check(text)
 
     def _stub_check(self, text: str) -> tuple[float, list[str]]:

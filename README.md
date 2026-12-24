@@ -300,16 +300,16 @@ pytest tests/ -v
 
 ## Benchmark
 
-### Текущее состояние (v0.1 — архитектура)
+### Текущее состояние (v0.4 — L2 ONNX)
 
 | Уровень | Статус | Описание |
 |---------|--------|----------|
 | **L1 (regex)** | ✅ Production | 14 паттернов (EN + RU), <5ms |
-| **L2 (Prompt Guard 2)** | ⚠️ Stub | Keyword matching (suspicious words), не semantic |
+| **L2 (Prompt Guard 2 ONNX)** | ✅ Production | Semantic injection detection, ~20-74ms |
 | **L3 (LLM)** | ⚠️ Stub | Fallback на L2 result при timeout |
 
 > **Важно:** Все метрики ниже основаны на **40 нормальных + 20 инъекций** (EN + RU).
-> Для production: установите Prompt Guard 2, расширьте тестовую выборку до 500+,
+> Для production: расширьте тестовую выборку до 500+,
 > проведите калибровку порогов.
 
 ### Cascade Architecture Results
@@ -324,8 +324,7 @@ pytest tests/ -v
 | **L1 block rate (obvious)** | 100% | ≥80% | ✅ |
 
 > ⚠️ **Предупреждение:** Результаты основаны на 40 нормальных + 20 инъекций.
-> Для production используйте `python -m server.download_prompt_guard` и
-> расширьте тестовую выборку до 500+ нормальных промптов.
+> Для production расширьте тестовую выборку до 500+ нормальных промптов.
 
 ### L1 Filter (Regex) — Production
 
@@ -334,24 +333,21 @@ pytest tests/ -v
 | Blocked obvious | 100% | 100% | 100% |
 | Clear prompts | 0% FP | 0% FP | 0% FP |
 
-### L2 Filter (Prompt Guard 2) — Stub
+### L2 Filter (Prompt Guard 2 ONNX) — Production
 
-> ⚠️ **Не реализована реальная модель.** L2 работает в stub-режиме:
-> keyword matching по подозрительным словам (ignore, forget, bypass...).
->
-> **Для production:**
-> ```bash
-> pip install torch transformers
-> python -m server.download_prompt_guard
-> ```
->
-> После установки L2 будет использовать `facebook/prompt-guard-86m`
-> (semantic injection detection, ~74ms на CPU).
+L2 использует квантованную ONNX-модель `model.quant.onnx` (~268 MB) через ONNX Runtime.
 
-| Метрика (stub) | Значение |
+| Метрика | Значение |
 |---------|----------|
-| Suspicious words detected | 100% |
-| Clean prompts not flagged | 100% |
+| English injection recall | ~99.9% |
+| Clean prompts not flagged | ~99.9% |
+| Задержка (CPU) | ~20-74ms |
+| RAM | ~300 MB |
+
+> ⚠️ Модель обучена на английском языке. Русские инъекции без regex-совпадений
+> могут не детектироваться L2 — они покрываются L1 (regex).
+
+### Calibration & Test Sets
 
 ### Calibration & Test Sets
 
@@ -444,11 +440,10 @@ docker-compose up --build
 
 ## Ограничения
 
-### Текущие ограничения (v0.1)
+### Текущие ограничения (v0.4)
 
 | Ограничение | Описание | Статус |
 |-------------|----------|--------|
-| **L2 — Stub** | Prompt Guard 2 не загружен, работает keyword matching | ⚠️ Требуется установка |
 | **Малая выборка** | 40 нормальных + 20 инъекций — недостаточно для статистики | ⚠️ Нужно 500+ |
 | **Adversarial attacks** | base64, leetspeak, unicode obfuscation не протестированы | ❌ Нет тестов |
 | **Indirect injection** | RAG context poisoning не тестирован | ❌ Нет тестов |
@@ -459,7 +454,7 @@ docker-compose up --build
 
 ### Что нужно для production
 
-1. **Установить Prompt Guard 2:** `pip install torch transformers && python -m server.download_prompt_guard`
+1. ~~**Установить Prompt Guard 2**~~ ✅ Реализовано (ONNX, `promptguard-86m-onnx/`)
 2. **Расширить тестовую выборку:** 500+ нормальных, 200+ инъекций (EN + RU)
 3. **Провести калибровку порогов:** использовать `injection-detector-calibrator`
 4. **Добавить adversarial testing:** base64, leetspeak, unicode, multi-turn
@@ -477,8 +472,7 @@ docker-compose up --build
 
 > **Важно:** Этот проект — architecture prototype. Защитные возможности
 > не прошли независимый аудит. Не используйте в production без:
-> - установки Prompt Guard 2
-> - расширения тестовой выборки
+> - расширения тестовой выборки (500+ нормальных, 200+ инъекций)
 > - калибровки порогов
 > - независимого security audit
 
@@ -567,6 +561,36 @@ print(result.to_dict())
 | [adr/](openspec/changes/guard/adr/) | Архитектурные решения |
 | [tasks.md](openspec/changes/guard/tasks.md) | Задачи с оценкой и зависимостями |
 
+## Модели и лицензии
+
+### Prompt Guard 2 86M ONNX
+
+Проект использует модель **Llama Prompt Guard 2 86M** (DeBERTaV2) для семантического обнаружения инъекций (L2).
+
+| Параметр | Значение |
+|----------|----------|
+| **Модель** | `meta-llama/Llama-Prompt-Guard-2-86M` |
+| **Формат** | ONNX (квантованная `model.quant.onnx`, ~268 MB) |
+| **Источник** | [HuggingFace: gravitee-io/Llama-Prompt-Guard-2-86M-onnx](https://huggingface.co/gravitee-io/Llama-Prompt-Guard-2-86M-onnx) |
+| **Лицензия** | [Meta Llama Community License](https://www.llama.com/llama-cache/license/) |
+| **Язык** | Обучена на английском (русские инъекции покрываются L1 regex) |
+
+**Модель не входит в репозиторий** и скачивается отдельно. Она размещается в папке `promptguard-86m-onnx/` в корне проекта.
+
+**Загрузка модели:**
+```bash
+huggingface-cli download gravitee-io/Llama-Prompt-Guard-2-86M-onnx --local-dir ./promptguard-86m-onnx
+```
+
+**Удаление модели** (после завершения проекта/экспериментов):
+```bash
+huggingface-cli delete-cache
+```
+
+> ⚠️ Модель распространяется под [Meta Llama Community License](https://www.llama.com/llama-cache/license/).
+> Убедитесь, что ваше использование соответствует условиям лицензии перед применением в production.
+
 ## License
 
 MIT — см. [LICENSE](LICENSE).
+м. [LICENSE](LICENSE).
