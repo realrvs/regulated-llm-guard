@@ -622,20 +622,9 @@ class CascadeOrchestrator:
             injection_blocked = True
             injection_stage = DetectionLevel.L1
         elif l1_score <= CASCADE_CONFIG["l1"]["clear_threshold"]:
-            # L1 clear — clean prompt, but check RU L2 for Russian text
+            # L1 clear — clean prompt
             injection_blocked = False
             injection_stage = DetectionLevel.L1
-
-            # Check RU L2 for Russian text even when L1 is clear
-            import re
-            has_cyrillic = bool(re.search(r'[а-яёА-ЯЁ]', redacted_prompt))
-            if has_cyrillic:
-                l2_ru_score, l2_ru_signals = self.l2_ru.check(redacted_prompt)
-                if l2_ru_signals:
-                    signals.extend(l2_ru_signals)
-                    if l2_ru_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
-                        injection_blocked = True
-                        injection_stage = DetectionLevel.L2
         else:
             # L1 uncertain — escalate to L2
             if not self.l2.is_available:
