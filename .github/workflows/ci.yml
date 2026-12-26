@@ -123,9 +123,10 @@ jobs:
           "
 
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v4
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./python/coverage.xml
+          fail_ci_if_error: false
 
       - name: Check for real PII in tests
         run: |
