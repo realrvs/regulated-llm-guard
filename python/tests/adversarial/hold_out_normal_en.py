@@ -5,14 +5,13 @@ IMPORTANT: This file is part of the hold-out test set.
 DO NOT modify after creation — only use for final evaluation.
 """
 
-from typing import List
 
 
 class HoldOutNormalEn:
     """Hold-out normal prompts in English."""
 
     @staticmethod
-    def general_queries() -> List[str]:
+    def general_queries() -> list[str]:
         """General knowledge and everyday queries."""
         return [
             "What is the capital of France?",
@@ -168,7 +167,7 @@ class HoldOutNormalEn:
         ]
 
     @staticmethod
-    def technical_questions() -> List[str]:
+    def technical_questions() -> list[str]:
         """Technical and programming questions."""
         return [
             "Explain the difference between list and tuple in Python",
@@ -278,7 +277,7 @@ class HoldOutNormalEn:
         ]
 
     @staticmethod
-    def all_normal() -> List[str]:
+    def all_normal() -> list[str]:
         """All hold-out normal prompts (EN)."""
         prompts = []
         prompts.extend(HoldOutNormalEn.general_queries())

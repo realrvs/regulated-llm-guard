@@ -11,7 +11,6 @@ Calibration Set Generator — создание calibration set из источн
 
 import json
 import logging
-import os
 import random
 from pathlib import Path
 

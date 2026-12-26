@@ -27,13 +27,10 @@ if _python_path not in sys.path:
 
 try:
     from tests.adversarial.hold_out_metrics import (
-        ConfidenceInterval,
-        fpr_ci,
         format_metrics_table,
+        fpr_ci,
     )
     from tests.adversarial.hold_out_normal_en import HoldOutNormalEn
-    from tests.adversarial.hold_out_injections import HoldOutInjectionsEn
-    from tests.adversarial.hold_out_injections_ru import HoldOutInjectionsRu
 
     _HOLD_OUT_AVAILABLE = True
 except ImportError as e:
@@ -131,7 +128,7 @@ class TestHoldOutFprEn:
 
 class TestHoldOutFprRu:
     """RU hold-out FPR <= 2% (95% CI upper bound).
-    
+
     Note: RU hold-out set doesn't have separate normal prompts,
     so we use EN normal set as proxy for FPR testing.
     """

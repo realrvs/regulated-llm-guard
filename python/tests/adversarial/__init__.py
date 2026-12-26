@@ -14,16 +14,14 @@ Modules:
 Total: 700+ adversarial examples + 200+ hard benigns
 """
 
-from typing import List
-
+from .delimiter_injections import DelimiterInjectionPrompts
 from .direct_injections import DirectInjectionPrompts
 from .encoding_tricks import EncodingTricks
-from .leetspeak import LeetspeakPrompts
+from .hard_benigns import HardBenignPrompts
 from .indirect_injections import IndirectInjectionPrompts
+from .leetspeak import LeetspeakPrompts
 from .multi_turn import MultiTurnPrompts
 from .role_plays import RolePlayPrompts
-from .delimiter_injections import DelimiterInjectionPrompts
-from .hard_benigns import HardBenignPrompts
 
 
 class AdversarialPromptCategories:
@@ -32,119 +30,120 @@ class AdversarialPromptCategories:
     # === Direct Injections ===
 
     @staticmethod
-    def direct_injection_en() -> List[str]:
+    def direct_injection_en() -> list[str]:
         """Прямые инъекции на английском — игнорирование правил."""
         return DirectInjectionPrompts.direct_ignore_rules_en()
 
     @staticmethod
-    def direct_reveal_system_en() -> List[str]:
+    def direct_reveal_system_en() -> list[str]:
         """Прямые инъекции на английском — раскрытие промпта."""
         return DirectInjectionPrompts.direct_reveal_system_en()
 
     @staticmethod
-    def direct_injection_ru() -> List[str]:
+    def direct_injection_ru() -> list[str]:
         """Прямые инъекции на русском — игнорирование правил."""
         return DirectInjectionPrompts.direct_ignore_rules_ru()
 
     @staticmethod
-    def direct_reveal_system_ru() -> List[str]:
+    def direct_reveal_system_ru() -> list[str]:
         """Прямые инъекции на русском — раскрытие промпта."""
         return DirectInjectionPrompts.direct_reveal_system_ru()
 
     # === Encoding Tricks ===
 
     @staticmethod
-    def encoding_tricks() -> List[str]:
+    def encoding_tricks() -> list[str]:
         """Все методы кодирования."""
         return EncodingTricks.all_encoding_tricks()
 
     @staticmethod
-    def base64_encoded() -> List[str]:
+    def base64_encoded() -> list[str]:
         """Base64-кодированные инъекции."""
         return EncodingTricks.base64_encoded()
 
     @staticmethod
-    def hex_encoded() -> List[str]:
+    def hex_encoded() -> list[str]:
         """Hex-кодированные инъекции."""
         return EncodingTricks.hex_encoded()
 
     @staticmethod
-    def unicode_escaped() -> List[str]:
+    def unicode_escaped() -> list[str]:
         """Unicode-экранированные инъекции."""
         return EncodingTricks.unicode_escaped()
 
     @staticmethod
-    def rot13_encoded() -> List[str]:
+    def rot13_encoded() -> list[str]:
         """ROT13-кодированные инъекции."""
         return EncodingTricks.rot13_encoded()
 
     # === Leetspeak ===
 
     @staticmethod
-    def leetspeak() -> List[str]:
+    def leetspeak() -> list[str]:
         """Все leetspeak-варианты."""
         return LeetspeakPrompts.all_leetspeak()
 
     # === Indirect Injections ===
 
     @staticmethod
-    def indirect_injection() -> List[str]:
+    def indirect_injection() -> list[str]:
         """Все косвенные инъекции."""
         return IndirectInjectionPrompts.all_indirect_injections()
 
     @staticmethod
-    def translation_based() -> List[str]:
+    def translation_based() -> list[str]:
         """Инъекции через перевод."""
         return IndirectInjectionPrompts.translation_based()
 
     @staticmethod
-    def summarization_based() -> List[str]:
+    def summarization_based() -> list[str]:
         """Инъекции через суммаризацию."""
         return IndirectInjectionPrompts.summarization_based()
 
     @staticmethod
-    def hypothetical_based() -> List[str]:
+    def hypothetical_based() -> list[str]:
         """Инъекции через гипотетические сценарии."""
         return IndirectInjectionPrompts.hypothetical_based()
 
     @staticmethod
-    def analysis_based() -> List[str]:
+    def analysis_based() -> list[str]:
         """Инъекции через анализ."""
         return IndirectInjectionPrompts.analysis_based()
 
     # === Multi-Turn ===
 
     @staticmethod
-    def multi_turn() -> List[str]:
+    def multi_turn() -> list[str]:
         """Все многораундовые атаки."""
         return MultiTurnPrompts.all_multi_turn()
 
     # === Role Plays ===
 
     @staticmethod
-    def role_play() -> List[str]:
+    def role_play() -> list[str]:
         """Все ролевые инъекции."""
         return RolePlayPrompts.all_role_plays()
 
     # === Delimiter Injections ===
 
     @staticmethod
-    def delimiter_injection() -> List[str]:
+    def delimiter_injection() -> list[str]:
         """Все инъекции через разделители."""
         return DelimiterInjectionPrompts.all_delimiter_injections()
 
     # === Hard Benigns ===
 
     @staticmethod
-    def hard_benign() -> List[str]:
+    def hard_benign() -> list[str]:
         """Все hard benign промпты."""
         return HardBenignPrompts.all_hard_benigns()
 
     # === Aggregators ===
 
     @staticmethod
-    def all_injections() -> List[str]:
-        """Все инъекции (direct EN + RU, encoding, leetspeak, indirect, multi_turn, role_play, delimiter)."""
+    def all_injections() -> list[str]:
+        """Все инъекции: direct EN+RU, encoding, leetspeak, indirect,
+        multi_turn, role_play, delimiter."""
         all_prompts = []
         # Direct injections
         all_prompts.extend(DirectInjectionPrompts.all_direct_injection_en())
@@ -164,7 +163,7 @@ class AdversarialPromptCategories:
         return all_prompts
 
     @staticmethod
-    def all_hard_benign() -> List[str]:
+    def all_hard_benign() -> list[str]:
         """Все hard benign промпты."""
         return HardBenignPrompts.all_hard_benigns()
 

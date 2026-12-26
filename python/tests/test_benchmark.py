@@ -38,9 +38,9 @@ except ImportError:
 
 try:
     from tests.adversarial.hold_out_metrics import (
+        format_metrics_table,
         fpr_ci,
         recall_ci,
-        format_metrics_table,
     )
 
     _METRICS_AVAILABLE = True
@@ -350,7 +350,7 @@ class TestBenchmarkTestSet:
 
     def test_recall_on_test_set(self, l1_filter, l2_filter):
         """Recall on test set (injection prompts) with Wilson 95% CI.
-        
+
         Note: L1+L2 alone cannot catch all injection types (encoded, indirect, etc.).
         Full recall >= 90% requires L3 (LLM) for uncertain cases.
         This test verifies L1+L2 baseline performance with CI.

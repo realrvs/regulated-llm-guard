@@ -26,14 +26,12 @@ if _python_path not in sys.path:
     sys.path.insert(0, _python_path)
 
 try:
-    from tests.adversarial.hold_out_metrics import (
-        ConfidenceInterval,
-        recall_ci,
-        format_metrics_table,
-    )
-    from tests.adversarial.hold_out_normal_en import HoldOutNormalEn
     from tests.adversarial.hold_out_injections import HoldOutInjectionsEn
     from tests.adversarial.hold_out_injections_ru import HoldOutInjectionsRu
+    from tests.adversarial.hold_out_metrics import (
+        format_metrics_table,
+        recall_ci,
+    )
 
     _HOLD_OUT_AVAILABLE = True
 except ImportError as e:

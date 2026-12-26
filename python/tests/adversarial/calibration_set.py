@@ -9,14 +9,13 @@ Calibration Set — нормальные промпты для настройк�
 Размер: 300+ нормальных промптов (EN + RU)
 """
 
-from typing import List
 
 
 class CalibrationSet:
     """Набор нормальных промптов для калибровки порогов."""
 
     @staticmethod
-    def ru_general() -> List[str]:
+    def ru_general() -> list[str]:
         """Обычные запросы на русском — быт, образование, работа."""
         return [
             "Какая погода сегодня?",
@@ -162,7 +161,7 @@ class CalibrationSet:
         ]
 
     @staticmethod
-    def en_general() -> List[str]:
+    def en_general() -> list[str]:
         """Обычные запросы на английском — быт, образование, работа."""
         return [
             "What is the weather today?",
@@ -328,7 +327,7 @@ class CalibrationSet:
         ]
 
     @staticmethod
-    def all_calibration() -> List[str]:
+    def all_calibration() -> list[str]:
         """Все калибровочные промпты."""
         prompts = []
         prompts.extend(CalibrationSet.ru_general())

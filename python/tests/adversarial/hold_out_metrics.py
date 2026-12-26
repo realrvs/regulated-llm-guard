@@ -12,7 +12,6 @@ Hold-out metrics — статистические метрики с довери
 import math
 import random
 from dataclasses import dataclass
-from typing import List, Tuple
 
 
 @dataclass
@@ -98,7 +97,7 @@ def wilson_score_interval(
 
 
 def bootstrap_ci(
-    values: List[float],
+    values: list[float],
     n_bootstrap: int = 10000,
     confidence: float = 0.95,
     seed: int = 42,
@@ -215,7 +214,7 @@ def _z_score(confidence: float) -> float:
 
     # Approximation для других значений
     # Используем inverse normal approximation
-    alpha = 1 - confidence
+    1 - confidence
     # Simple approximation for common cases
     return 1.96  # Default to 95%
 
