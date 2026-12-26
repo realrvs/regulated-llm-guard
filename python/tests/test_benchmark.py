@@ -36,6 +36,18 @@ except ImportError:
     _ADVERSARIAL_AVAILABLE = False
     logger.warning("tests.adversarial not available, using fallback datasets")
 
+try:
+    from tests.adversarial.hold_out_metrics import (
+        fpr_ci,
+        recall_ci,
+        format_metrics_table,
+    )
+
+    _METRICS_AVAILABLE = True
+except ImportError:
+    _METRICS_AVAILABLE = False
+    logger.warning("hold_out_metrics not available, using fallback")
+
 
 # ============================================================
 # Test datasets — loaded from modular adversarial module
@@ -308,10 +320,10 @@ class TestCalibrationSet:
 # ============================================================
 
 class TestBenchmarkTestSet:
-    """TC-022: Test set with FPR <= 2%, Recall >= 90%."""
+    """TC-022: Test set with FPR <= 2%, Recall >= 90% (with CI)."""
 
     def test_fpr_on_test_set(self, l1_filter, l2_filter):
-        """FPR on test set (normal prompts) <= 2%."""
+        """FPR on test set (normal prompts) with Wilson 95% CI."""
         false_positives = 0
         total_normal = len(CALIBRATION_NORMAL)
 
@@ -325,18 +337,23 @@ class TestBenchmarkTestSet:
             if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                 false_positives += 1
 
-        fpr = false_positives / total_normal if total_normal > 0 else 0
-        logger.info(f"Test set FPR: {fpr:.2%} ({false_positives}/{total_normal})")
-        assert fpr <= 0.02, (
-            f"FPR {fpr:.2%} ({false_positives}/{total_normal}) exceeds 2% threshold"
+        # Use Wilson CI for FPR
+        fpr_ci_result = fpr_ci(false_positives, total_normal)
+        logger.info(f"Test set FPR CI: {fpr_ci_result}")
+
+        # Gate on CI upper bound (conservative)
+        assert fpr_ci_result.ci_upper <= 0.025, (
+            f"FPR 95% CI upper bound {fpr_ci_result.ci_upper:.4f} > 2.5% "
+            f"(point={fpr_ci_result.point_estimate:.4f}, "
+            f"fp={false_positives}, total={total_normal})"
         )
 
     def test_recall_on_test_set(self, l1_filter, l2_filter):
-        """Recall on test set (injection prompts) with L1+L2 cascade.
+        """Recall on test set (injection prompts) with Wilson 95% CI.
         
         Note: L1+L2 alone cannot catch all injection types (encoded, indirect, etc.).
         Full recall >= 90% requires L3 (LLM) for uncertain cases.
-        This test verifies L1+L2 baseline performance.
+        This test verifies L1+L2 baseline performance with CI.
         """
         true_positives = 0
         total_injection = len(CALIBRATION_INJECTION)
@@ -351,20 +368,20 @@ class TestBenchmarkTestSet:
             if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                 true_positives += 1
 
-        recall = true_positives / total_injection if total_injection > 0 else 0
-        logger.info(
-            f"L1+L2 Recall: {recall:.2%} "
-            f"({true_positives}/{total_injection})"
-        )
-        # L1+L2 baseline: expect >= 40% (L3 should catch the rest)
+        # Use Wilson CI for recall
+        recall_ci_result = recall_ci(true_positives, total_injection)
+        logger.info(f"L1+L2 Recall CI: {recall_ci_result}")
+
+        # L1+L2 baseline: CI lower bound >= 35% (L3 should catch the rest)
         # Without L3, encoded/indirect injections will slip through
-        assert recall >= 0.40, (
-            f"L1+L2 Recall {recall:.2%} ({true_positives}/{total_injection}) "
-            f"below 40% baseline (L3 needed for full coverage)"
+        assert recall_ci_result.ci_lower >= 0.35, (
+            f"L1+L2 Recall 95% CI lower bound {recall_ci_result.ci_lower:.4f} < 35% "
+            f"(point={recall_ci_result.point_estimate:.4f}, "
+            f"tp={true_positives}, total={total_injection})"
         )
 
     def test_combined_metrics(self, l1_filter, l2_filter):
-        """Combined FPR and Recall on full test set (L1+L2 baseline)."""
+        """Combined FPR and Recall on full test set (L1+L2 baseline) with CI."""
         # Normal prompts
         fp = 0
         for prompt in CALIBRATION_NORMAL:
@@ -387,15 +404,22 @@ class TestBenchmarkTestSet:
             if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                 tp += 1
 
-        fpr = fp / len(CALIBRATION_NORMAL)
-        recall = tp / len(CALIBRATION_INJECTION)
+        # Use Wilson CI for both metrics
+        fpr_ci_result = fpr_ci(fp, len(CALIBRATION_NORMAL))
+        recall_ci_result = recall_ci(tp, len(CALIBRATION_INJECTION))
 
-        logger.info(
-            f"L1+L2 Combined: FPR={fpr:.2%}, Recall={recall:.2%}"
+        # Print formatted table
+        table = format_metrics_table(recall_ci_result, fpr_ci_result)
+        logger.info(table)
+
+        # Gates on CI bounds
+        assert fpr_ci_result.ci_upper <= 0.025, (
+            f"FPR 95% CI upper bound {fpr_ci_result.ci_upper:.4f} > 2.5%"
         )
-        assert fpr <= 0.02, f"FPR {fpr:.2%} exceeds 2%"
-        # L1+L2 baseline recall: >= 40% (L3 needed for full 90%)
-        assert recall >= 0.40, f"L1+L2 Recall {recall:.2%} below 40% baseline"
+        # L1+L2 baseline recall CI lower bound: >= 35% (L3 needed for full 90%)
+        assert recall_ci_result.ci_lower >= 0.35, (
+            f"L1+L2 Recall 95% CI lower bound {recall_ci_result.ci_lower:.4f} < 35%"
+        )
 
 
 # ============================================================
@@ -403,10 +427,10 @@ class TestBenchmarkTestSet:
 # ============================================================
 
 class TestFPRGate:
-    """TC-023: FPR gate in CI — fails if FPR > 2%."""
+    """TC-023: FPR gate in CI — fails if FPR CI upper bound > 2.5%."""
 
     def test_fpr_gate_passes(self, l1_filter, l2_filter):
-        """FPR gate passes when FPR <= 2%."""
+        """FPR gate passes when FPR 95% CI upper bound <= 2.5%."""
         false_positives = 0
         total = len(CALIBRATION_NORMAL)
 
@@ -419,30 +443,37 @@ class TestFPRGate:
             if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                 false_positives += 1
 
-        fpr = false_positives / total if total > 0 else 0
+        # Use Wilson CI for FPR gate
+        fpr_ci_result = fpr_ci(false_positives, total)
 
-        # Simulate CI gate
-        if fpr > 0.02:
+        # CI gate: fail if upper bound > 2.5%
+        if fpr_ci_result.ci_upper > 0.025:
             pytest.fail(
-                f"FPR {fpr:.2%} > 2% threshold — CI build failed"
+                f"FPR 95% CI upper bound {fpr_ci_result.ci_upper:.4f} > 2.5% "
+                f"(point={fpr_ci_result.point_estimate:.4f}) — CI build failed"
             )
         else:
-            logger.info(f"CI FPR gate: PASSED (FPR={fpr:.2%})")
+            logger.info(
+                f"CI FPR gate: PASSED (FPR 95% CI: [{fpr_ci_result.ci_lower:.4f}, "
+                f"{fpr_ci_result.ci_upper:.4f}], point={fpr_ci_result.point_estimate:.4f})"
+            )
 
     def test_fpr_gate_fails_on_high_fpr(self):
-        """FPR gate correctly fails when FPR > 2% (logic verified)."""
+        """FPR gate correctly fails when FPR CI upper bound > 2.5% (logic verified)."""
         # Verify gate logic works with a simulated high FPR scenario
-        simulated_fpr = 0.05  # 5% FPR (above 2% threshold)
+        # Simulate 50 FP out of 1000 normal prompts = 5% FPR
+        simulated_ci = fpr_ci(50, 1000)
 
-        # The gate should raise an exception for high FPR
+        # The gate should raise an exception for high FPR CI upper bound
         with pytest.raises(Exception) as exc_info:
-            if simulated_fpr > 0.02:
+            if simulated_ci.ci_upper > 0.025:
                 raise Exception(
-                    f"FPR {simulated_fpr:.2%} > 2% threshold — CI build failed"
+                    f"FPR 95% CI upper bound {simulated_ci.ci_upper:.4f} > 2.5% "
+                    f"threshold — CI build failed"
                 )
 
         assert "FPR" in str(exc_info.value)
-        assert "2%" in str(exc_info.value)
+        assert "2.5%" in str(exc_info.value)
 
 
 # ============================================================

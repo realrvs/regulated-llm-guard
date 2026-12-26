@@ -5,6 +5,7 @@ Runtime AI-governance для regulated LLM-доменов.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)](https://python.org)
 [![CodeQL](https://github.com/realrvs/regulated-llm-guard/actions/workflows/codeql.yml/badge.svg)](https://github.com/realrvs/regulated-llm-guard/actions/workflows/codeql.yml)
+[![codecov](https://codecov.io/gh/realrvs/regulated-llm-guard/branch/main/graph/badge.svg)](https://codecov.io/gh/realrvs/regulated-llm-guard)
 
 ## Быстрый старт
 
