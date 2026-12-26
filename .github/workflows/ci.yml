@@ -79,6 +79,16 @@ jobs:
           cd python
           pytest tests/ -v --tb=short --cov=server --cov=tests --cov-report=xml
 
+      - name: Hold-out Recall Gate
+        run: |
+          cd python
+          pytest tests/test_hold_out_recall.py -v --tb=short
+
+      - name: Hold-out FPR Gate
+        run: |
+          cd python
+          pytest tests/test_hold_out_fpr.py -v --tb=short
+
       - name: FPR gate — check False Positive Rate
         run: |
           cd python
