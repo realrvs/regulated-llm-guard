@@ -323,6 +323,13 @@ class L2Filter:
 
 
 # ============================================================
+# L2 Filter RU — TF-IDF + LR (~2ms)
+# ============================================================
+
+from server.l2_filter_ru import L2FilterRu  # noqa: E402
+
+
+# ============================================================
 # L3 Filter — LLM Check (GigaChat/OpenAI API)
 # ============================================================
 
@@ -548,6 +555,7 @@ class CascadeOrchestrator:
     def __init__(self):
         self.l1 = L1Filter()
         self.l2 = L2Filter()
+        self.l2_ru = L2FilterRu()  # RU-specific L2
         self.l3 = L3Filter()
 
     def run(
@@ -615,9 +623,20 @@ class CascadeOrchestrator:
             injection_blocked = True
             injection_stage = DetectionLevel.L1
         elif l1_score <= CASCADE_CONFIG["l1"]["clear_threshold"]:
-            # L1 clear — clean prompt
+            # L1 clear — clean prompt, but check RU L2 for Russian text
             injection_blocked = False
             injection_stage = DetectionLevel.L1
+
+            # Check RU L2 for Russian text even when L1 is clear
+            import re
+            has_cyrillic = bool(re.search(r'[а-яёА-ЯЁ]', redacted_prompt))
+            if has_cyrillic:
+                l2_ru_score, l2_ru_signals = self.l2_ru.check(redacted_prompt)
+                if l2_ru_signals:
+                    signals.extend(l2_ru_signals)
+                    if l2_ru_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
+                        injection_blocked = True
+                        injection_stage = DetectionLevel.L2
         else:
             # L1 uncertain — escalate to L2
             if not self.l2.is_available:
@@ -633,6 +652,13 @@ class CascadeOrchestrator:
                 metrics.l2_duration_ms = l2_duration
                 signals.extend(l2_signals)
                 injection_score = l2_score
+
+                # Also check RU L2 for Russian injections
+                l2_ru_score, l2_ru_signals = self.l2_ru.check(redacted_prompt)
+                if l2_ru_signals:
+                    signals.extend(l2_ru_signals)
+                    # Use max of L2 and L2-RU scores
+                    injection_score = max(injection_score, l2_ru_score)
 
                 if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                     injection_blocked = True
