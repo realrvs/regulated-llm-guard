@@ -241,11 +241,19 @@ def format_metrics_table(
         "=" * 70,
         f"{'Metric':<20} {'Estimate':<12} {'95% CI':<30}",
         "-" * 70,
-        f"{'Recall':<20} {recall_ci.point_estimate:<12.4f} "
-        f"[{recall_ci.ci_lower:.4f}, {recall_ci.ci_upper:.4f}]",
-        f"{'FPR':<20} {fpr_ci.point_estimate:<12.4f} "
-        f"[{fpr_ci.ci_lower:.4f}, {fpr_ci.ci_upper:.4f}]",
     ]
+
+    if recall_ci:
+        lines.append(
+            f"{'Recall':<20} {recall_ci.point_estimate:<12.4f} "
+            f"[{recall_ci.ci_lower:.4f}, {recall_ci.ci_upper:.4f}]"
+        )
+
+    if fpr_ci:
+        lines.append(
+            f"{'FPR':<20} {fpr_ci.point_estimate:<12.4f} "
+            f"[{fpr_ci.ci_lower:.4f}, {fpr_ci.ci_upper:.4f}]"
+        )
 
     if precision_ci:
         lines.append(
@@ -254,11 +262,12 @@ def format_metrics_table(
         )
 
     lines.append("-" * 70)
-    lines.append(
-        f"{'Total':<20} "
-        f"n={recall_ci.sample_size + fpr_ci.sample_size} "
-        f"(injections={recall_ci.sample_size}, normal={fpr_ci.sample_size})"
-    )
+    if recall_ci and fpr_ci:
+        lines.append(
+            f"{'Total':<20} "
+            f"n={recall_ci.sample_size + fpr_ci.sample_size} "
+            f"(injections={recall_ci.sample_size}, normal={fpr_ci.sample_size})"
+        )
     lines.append("=" * 70)
 
     return "\n".join(lines)
