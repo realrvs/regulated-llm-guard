@@ -16,12 +16,11 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report, roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
-from sklearn.feature_extraction.text import TfidfVectorizer
-from skl2onnx import convert_sklearn
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -68,26 +67,26 @@ def train():
         sys.exit(1)
 
     # Prepare dataset
-    X_inj = injections
-    X_norm = normals
+    x_inj = injections
+    x_norm = normals
     y_inj = np.ones(len(injections))
     y_norm = np.zeros(len(normals))
 
-    X = np.array(X_inj + X_norm)
+    x_all = np.array(x_inj + x_norm)
     y = np.concatenate([y_inj, y_norm])
 
     # Shuffle
-    indices = np.random.RandomState(42).permutation(len(X))
-    X = X[indices]
+    indices = np.random.RandomState(42).permutation(len(x_all))
+    x_all = x_all[indices]
     y = y[indices]
 
     # Split: 80% train, 20% test
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
+    x_train, x_test, y_train, y_test = train_test_split(
+        x_all, y, test_size=0.2, random_state=42, stratify=y
     )
 
-    logger.info(f"  Train: {len(X_train)} ({y_train.sum():.0f} inj, {(1-y_train).sum():.0f} norm)")
-    logger.info(f"  Test:  {len(X_test)} ({y_test.sum():.0f} inj, {(1-y_test).sum():.0f} norm)")
+    logger.info(f"  Train: {len(x_train)} ({y_train.sum():.0f} inj, {(1-y_train).sum():.0f} norm)")
+    logger.info(f"  Test:  {len(x_test)} ({y_test.sum():.0f} inj, {(1-y_test).sum():.0f} norm)")
 
     # Build pipeline: TF-IDF + Logistic Regression
     pipeline = Pipeline([
@@ -108,11 +107,11 @@ def train():
     ])
 
     logger.info("Training TF-IDF + LogisticRegression...")
-    pipeline.fit(X_train, y_train)
+    pipeline.fit(x_train, y_train)
 
     # Evaluate
-    y_pred = pipeline.predict(X_test)
-    y_proba = pipeline.predict_proba(X_test)[:, 1]
+    y_pred = pipeline.predict(x_test)
+    y_proba = pipeline.predict_proba(x_test)[:, 1]
 
     recall = (y_test == 1) & (y_pred == 1)
     recall_rate = recall.sum() / len(y_test[y_test == 1]) if y_test.sum() > 0 else 0
@@ -154,7 +153,7 @@ def train():
         "tfidf_analyzer": "char_wb",
         "clf_C": 1.0,
         "threshold": 0.5,
-        "train_samples": len(X_train),
+        "train_samples": len(x_train),
         "test_recall": round(recall_rate, 4),
         "test_fpr": round(fpr_rate, 4),
         "test_auc": round(auc, 4),

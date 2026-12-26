@@ -328,7 +328,6 @@ class L2Filter:
 
 from server.l2_filter_ru import L2FilterRu  # noqa: E402
 
-
 # ============================================================
 # L3 Filter — LLM Check (GigaChat/OpenAI API)
 # ============================================================

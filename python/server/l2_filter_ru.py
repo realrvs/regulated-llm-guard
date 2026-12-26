@@ -13,10 +13,7 @@ Fallback: stub mode (suspicious word matching) if model not found.
 
 import json
 import logging
-import os
 from pathlib import Path
-
-import numpy as np
 
 logger = logging.getLogger("guard-l2-ru")
 
@@ -64,7 +61,7 @@ class L2FilterRu:
                 return
 
             # Load config
-            with open(config_path, "r", encoding="utf-8") as f:
+            with open(config_path, encoding="utf-8") as f:
                 self._config = json.load(f)
 
             # Load pickle model
