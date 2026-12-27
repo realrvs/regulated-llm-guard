@@ -232,15 +232,12 @@ push/master → ruff check → pytest (85 tests) → FPR gate → deploy
 git clone https://github.com/realrvs/regulated-llm-guard.git
 cd regulated-llm-guard
 
-# Установка зависимостей
-pip install -r python/requirements.txt
+# Установка из pyproject.toml (рекомендуется)
+pip install -e "python[dev]"
 
-# Установка spaCy модели
+# Установка spaCy моделей
 python -m spacy download en_core_web_lg
 python -m spacy download ru_core_news_sm
-
-# Установка из pyproject.toml
-pip install -e "python[dev]"
 ```
 
 ### Конфигурация
@@ -346,9 +343,10 @@ pytest tests/ -v
 
 | Уровень | Статус | Описание |
 |---------|--------|----------|
-| **L1 (regex)** | ✅ Production | 14 паттернов (EN + RU), <5ms |
-| **L2 (Prompt Guard 2 ONNX)** | ✅ Production | Semantic injection detection, ~20-74ms |
-| **L3 (LLM API)** | ✅ Production | GigaChat/OpenAI, 5s timeout, fail-closed |
+| **L1 (regex)** | ✅ Implemented | 14 паттернов (EN + RU), <5ms |
+| **L2 (Prompt Guard 2 ONNX)** | ✅ Implemented | EN semantic detection, ~20-74ms |
+| **L2-RU (ArsGuard)** | ✅ Implemented | RU semantic detection, ~200ms |
+| **L3 (LLM API)** | ✅ Implemented | GigaChat/OpenAI, 5s timeout, fail-closed |
 
 > **Важно:** Тестовая выборка расширена до **900+ инъекций** (8 категорий) + **250+ hard benign**.
 > Модульная структура: `python/tests/adversarial/` с 8 категориями атак.
@@ -394,10 +392,15 @@ pytest tests/ -v
 
 | Метрика | Point Est. | 95% CI Lower | 95% CI Upper | Target |
 |---------|-----------|--------------|--------------|--------|
-| **Recall (EN)** | ~53% | ≥35% | — | ≥35% CI |
-| **Recall (RU)** | ~45% | ≥35% | — | ≥35% CI |
-| **Recall (Combined)** | ~49% | ≥35% | — | ≥35% CI |
+| **Recall (EN, L1+L2)** | ~53% | ≥35% | — | ≥35% CI |
+| **Recall (RU, L1+L2)** | ~45% | ≥35% | — | ≥35% CI |
+| **Recall (Combined, L1+L2)** | ~49% | ≥35% | — | ≥35% CI |
 | **FPR (EN normal)** | ~1% | — | ≤5% | ≤5% CI |
+
+> 📊 Метрики с Wilson score 95% confidence intervals.
+> **Важно:** Hold-out RU recall ~45% — это L1+L2 (PG2) **без ArsGuard**.
+> L1+L2-RU+L3 = ~99%+ (см. RU Coverage Details).
+> Hold-out RU не содержит normal prompts, только injections (196 RU).
 
 > 📊 Метрики с Wilson score 95% confidence intervals.
 > CI gate в CI: если lower bound (recall) или upper bound (FPR) не проходят — билд падает.
@@ -567,7 +570,53 @@ huggingface-cli delete-cache
 > ⚠️ Модель распространяется под [Meta Llama Community License](https://www.llama.com/llama-cache/license/).
 > Убедитесь, что ваше использование соответствует условиям лицензии перед применением в production.
 
+### ArsGuard (mDeBERTa-v3) — RU L2
+
+Проект использует **ArsGuard** для семантического обнаружения русскоязычных инъекций (L2-RU).
+
+| Параметр | Значение |
+|----------|----------|
+| **Модель** | `arsentev-ai/arsguard` |
+| **Архитектура** | mDeBERTa-v3-base (280M параметров) |
+| **Лицензия** | **MIT** (свободное коммерческое использование) |
+| **Источник** | [HuggingFace: arsentev-ai/arsguard](https://huggingface.co/arsentev-ai/arsguard) |
+| **Язык** | Нативное обучение на русскоязычных атаках |
+| **Установка** | `pip install arsguard` |
+
+**Ключевые метрики (independent test, 1864 нативных русских образца):**
+
+| Метрика | Значение |
+|---------|----------|
+| RU injection TPR | 99.7% |
+| AUC | 0.996 |
+| FPR (normal) | ~1-2% |
+
+> 📊 ArsGuard загружается автоматически при первом вызове `Guard()`.
+> Модель не скачивается в репозиторий — устанавливается через pip.
+> Поддержка RAG: автоматическое разбиение на окна + max pooling.
+
+**Архитектура L2:**
+```
+L1 (regex) → L2-EN (Prompt Guard 2) + L2-RU (ArsGuard) параллельно → max(score) → L3
+```
+
+- L2-EN (PG2) обрабатывает все тексты для EN-инъекций (~99.9% recall)
+- L2-RU (ArsGuard) обрабатывает все тексты для RU-инъекций (~99.7% recall)
+- Результат: `max(PG2_score, ArsGuard_score)` — лучший score из двух моделей
+
+### L3 Trigger Economics
+
+| Параметр | Значение |
+|----------|----------|
+| **L3 latency** | 300–1500ms (GigaChat), timeout 5s |
+| **L3 trigger rate** | ~30–55% (зависит от категории атаки) |
+| **Стоимость L3** | Зависит от API-провайдера (GigaChat/OpenAI) |
+| **Fallback** | Fail-closed: при timeout → используется L2 result |
+
+> ⚠️ L3 — внешний API. Для regulated-домена: data residency, cost, latency.
+> L3 активируется только для uncertain cases (score 0.01–0.05).
+> Graceful degradation: при недоступности API → L1+L2 only.
+
 ## License
 
 MIT — см. [LICENSE](LICENSE).
-м. [LICENSE](LICENSE).
