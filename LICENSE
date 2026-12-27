@@ -19,3 +19,24 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## Model Licenses
+
+This repository includes third-party models with separate licenses:
+
+### L2 Model: Prompt Guard 2 (facebook/prompt-guard-86m)
+- **License:** Meta Llama Community License
+- **Source:** https://huggingface.co/facebook/prompt-guard-86m
+- **Commercial Use:** Subject to Meta Llama Community License restrictions
+- **Details:** https://ai.meta.com/resources/models-and-libraries/prompt-guard/
+
+### L3 Model: GigaChat
+- **License:** GigaChat API Terms of Service
+- **Source:** https://developers.sber.ru/gigachat
+- **Commercial Use:** Requires API key and compliance with GigaChat ToS
+
+### Note
+The MIT license applies only to the code in this repository.
+Models and their derivatives are subject to their respective licenses.

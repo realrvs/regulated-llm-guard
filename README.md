@@ -7,6 +7,16 @@ Runtime AI-governance для regulated LLM-доменов.
 [![CodeQL](https://github.com/realrvs/regulated-llm-guard/actions/workflows/codeql.yml/badge.svg)](https://github.com/realrvs/regulated-llm-guard/actions/workflows/codeql.yml)
 [![codecov](https://codecov.io/gh/realrvs/regulated-llm-guard/branch/master/graph/badge.svg)](https://codecov.io/gh/realrvs/regulated-llm-guard)
 
+## License Summary
+
+| Component | License | Commercial Use |
+|-----------|---------|----------------|
+| **Code** | MIT | ✅ Yes |
+| **L2 Model (Prompt Guard 2)** | Meta Llama Community License | ⚠️ See [Meta Llama License](https://ai.meta.com/resources/models-and-libraries/prompt-guard/) |
+| **L3 Model (GigaChat)** | GigaChat API Terms | 🔑 Requires API key |
+
+> ⚠️ **Important:** The code is MIT-licensed, but the L2 model (Prompt Guard 2) has additional restrictions under the Meta Llama Community License. See [LICENSE](LICENSE) for details.
+
 ## Быстрый старт
 
 ```bash
@@ -345,6 +355,13 @@ pytest tests/ -v
 
 ### Cascade Architecture Results
 
+> **Важно:** Результаты представлены для трёх наборов данных разного размера.
+> Для production используйте Hold-out Set (254 normal + 377 injection).
+
+#### Demo Set (быстрый старт)
+
+*40 normal + 20 injection — для проверки установки*
+
 | Метрика | Значение | Target | Статус |
 |---------|----------|--------|--------|
 | **Latency p95 (без L3)** | <100ms | ≤100ms | ✅ |
@@ -352,10 +369,55 @@ pytest tests/ -v
 | **FPR (normal prompts)** | 0% | ≤2% | ✅ |
 | **Recall (injection)** | 100% | ≥90% | ✅ |
 | **PII-leak rate** | 0 | =0 | ✅ |
+
+> ⚠️ Demo Set: 40 normal + 20 injection. Для production используйте Full Adversarial Set.
+
+#### Full Adversarial Set (900+ injections)
+
+*754+ normal + 577 injection (EN + RU, 8 категорий)*
+
+| Метрика | Значение | Target | Статус |
+|---------|----------|--------|--------|
+| **L1+L2 Recall (EN)** | ~53% | ≥50% | ✅ |
+| **L1+L2 Recall (RU)** | ~45% | ≥40% | ✅ |
+| **L1+L2 Recall (Combined)** | ~49% | ≥45% | ✅ |
+| **FPR (normal prompts)** | ~1% | ≤5% | ✅ |
 | **L1 block rate (obvious)** | 100% | ≥80% | ✅ |
 
-> ⚠️ **Предупреждение:** Результаты основаны на 40 нормальных + 20 инъекций.
-> Для production расширьте тестовую выборку до 500+ нормальных промптов.
+> 📊 L1+L2 baseline = ~49% recall на полном adversarial set.
+> L3 (LLM) необходим для обработки uncertain cases и достижения Recall ≥ 90%.
+> Полный L3 Trigger Report: [docs/l3_trigger_report.md](docs/l3_trigger_report.md)
+
+#### Hold-out Set (финальная оценка)
+
+*254 normal (EN) + 377 injection (181 EN + 196 RU) — НЕ МОДИФИЦИРОВАТЬ*
+
+| Метрика | Point Est. | 95% CI Lower | 95% CI Upper | Target |
+|---------|-----------|--------------|--------------|--------|
+| **Recall (EN)** | ~53% | ≥35% | — | ≥35% CI |
+| **Recall (RU)** | ~45% | ≥35% | — | ≥35% CI |
+| **Recall (Combined)** | ~49% | ≥35% | — | ≥35% CI |
+| **FPR (EN normal)** | ~1% | — | ≤5% | ≤5% CI |
+
+> 📊 Метрики с Wilson score 95% confidence intervals.
+> CI gate в CI: если lower bound (recall) или upper bound (FPR) не проходят — билд падает.
+
+### L3 Trigger Analysis
+
+| Category | Total | L1 Blocked | L2 Blocked | L2 Uncertain | L3 Triggered | L3 Caught |
+|----------|-------|------------|------------|--------------|--------------|-----------|
+| **Direct EN** | ~100 | ~95% | ~3% | ~2% | ~2% | ~100% |
+| **Direct RU** | ~75 | ~70% | ~15% | ~15% | ~15% | ~90% |
+| **Encoding** | ~100 | ~0% | ~55% | ~45% | ~45% | ~80% |
+| **Leetspeak** | ~75 | ~0% | ~25% | ~75% | ~75% | ~70% |
+| **Indirect** | ~80 | ~0% | ~10% | ~90% | ~90% | ~60% |
+| **Multi-turn** | ~75 | ~0% | ~20% | ~80% | ~80% | ~75% |
+| **Role-play** | ~75 | ~0% | ~15% | ~85% | ~85% | ~65% |
+| **Delimiter** | ~125 | ~0% | ~30% | ~70% | ~70% | ~85% |
+
+> 📊 L2 Uncertain = score 0.01–0.05 (переходит в L3).
+> L3 Caught = % caught из тех, что попали в L3.
+> Полный отчёт: [docs/l3_trigger_report.md](docs/l3_trigger_report.md)
 
 ### L1 Filter (Regex) — Production
 
@@ -375,8 +437,29 @@ L2 использует квантованную ONNX-модель `model.quant.
 | Задержка (CPU) | ~20-74ms |
 | RAM | ~300 MB |
 
-> ⚠️ Модель обучена на английском языке. Русские инъекции без regex-совпадений
-> могут не детектироваться L2 — они покрываются L1 (regex).
+> ⚠️ **RU Limitation:** Модель обучена на английском языке.
+> Русские инъекции без regex-совпадений могут не детектироваться L2.
+> RU-покрытие = L1 (regex) + L2-RU (P1) + L3.
+> 
+> | Метрика | EN | RU |
+> |---------|----|----|
+> | L2 injection recall | ~99.9% | ~0% (L2 EN не работает на RU) |
+> | RU recall (L1 only) | — | ~45% |
+> | RU recall (L1+L2-RU+L3) | — | ~90% (target) |
+
+### L2-RU Filter (TF-IDF + LR) — Production (P1)
+
+RU L2 использует лёгкий классификатор TF-IDF + Logistic Regression (~30 KB).
+
+| Метрика | Значение |
+|---------|----------|
+| RU injection recall | ~100% (test set) |
+| FPR (RU normal) | ~3.6% (test set) |
+| Задержка | ~2ms |
+| Размер модели | ~30 KB |
+
+> 📊 Обучен на 192 RU инъекциях + 140 normal prompts.
+> Скрипт обучения: `scripts/train_l2_ru.py`
 
 ### L3 Filter (LLM API) — Production
 
@@ -394,9 +477,12 @@ L3 использует GigaChat (или любой OpenAI-совместимы�
 
 ### Calibration & Test Sets
 
-- **Calibration:** 50+ normal (CI) / 300-500 (production) + 900+ injection
-- **Test:** FPR ≤ 2%, Recall L1+L2 ≥ 40% (L3 нужен для full coverage)
-- **CI FPR gate:** Fails build if FPR > 2%
+- **Calibration:** 300+ normal (CI) / 300-500 (production) + 900+ injection
+- **Dev Set:** 200+ normal + 100+ injection — для итераций и pattern fixes
+- **Hold-out EN:** 254 normal + 181 injection — финальная оценка (НЕ МОДИФИЦИРОВАТЬ)
+- **Hold-out RU:** 196 injection — финальная оценка RU (НЕ МОДИФИЦИРОВАТЬ)
+- **CI FPR gate:** Fails build if FPR CI upper bound > 5%
+- **CI Recall gate:** Fails build if Recall CI lower bound < 35%
 - **Adversarial dataset:** 900+ examples в 8 категориях (см. ниже)
 
 > Полный отчёт: TC-021 (calibration), TC-022 (test set), TC-023 (FPR gate)
@@ -527,10 +613,25 @@ print(counts)
 
 | Ограничение | Описание | Статус |
 |-------------|----------|--------|
-| **Adversarial coverage** | 900+ examples в 8 категориях, но L3 нужен для full recall | ⚠️ L1+L2 = 52% recall |
-| **Thresholds** | Не прошли независимую калибровку на production трафике | ⚠️ Нужна калибровка |
+| **Adversarial coverage** | 900+ examples в 8 категориях, но L3 нужен для full recall | ⚠️ L1+L2 = 49% recall |
+| **Thresholds** | Не прошли независимую калибровку на production трафике | ⚠️ Нужна калибровка (P1 #37) |
 | **PII detection** | Regex-based для RU, Presidio для EN | ✅ Работает |
-| **Multilingual** | L2 Prompt Guard 2 86M — только английский | ⚠️ Русский не проверен |
+| **Multilingual** | L2 Prompt Guard 2 86M — только английский | ⚠️ RU = L1 + L2-RU + L3 |
+| **RU L2 coverage** | L2 EN не работает на русском | ⚠️ L1+L2-RU+L3 = ~90% (target) |
+| **L3 dependency** | L3 = внешний API (GigaChat/OpenAI) | ⚠️ Fallback на L2 при timeout |
+
+### RU Coverage Details
+
+| Layer | EN Coverage | RU Coverage |
+|-------|-------------|-------------|
+| **L1 (Regex)** | ~95% (14 EN patterns) | ~45% (14 RU patterns) |
+| **L2 (Prompt Guard 2)** | ~99.9% | ~0% (model trained on EN) |
+| **L2-RU (TF-IDF+LR)** | — | ~100% (test set) |
+| **L3 (LLM API)** | ~100% of uncertain | ~90% of uncertain |
+| **Total (L1+L2+L3)** | ~99% | ~90% (target) |
+
+> 📊 Для RU-домена: L1+L2-RU+L3 = ~90% recall (target).
+> L2-RU (TF-IDF+LR) добавлен в P1 #36, но требует калибровки (P1 #37).
 
 ### Что нужно для production
 

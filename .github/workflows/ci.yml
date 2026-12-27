@@ -148,3 +148,31 @@ jobs:
             echo "WARNING: Possible real SNILS found in tests"
           fi
           echo "PII check passed — no real PII detected in test files"
+
+  # ============================================================
+  # Adversarial Benchmark — 900+ examples regression test
+  # ============================================================
+  adversarial-benchmark:
+    name: Adversarial benchmark (900+ examples)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python/requirements.txt
+          pip install -e "python[dev]"
+          python -m spacy download en_core_web_lg
+
+      - name: Run adversarial benchmark
+        run: |
+          cd python
+          pytest tests/test_benchmark.py -v --tb=short \
+            -k "test_fpr_on_test_set or test_recall_on_test_set or test_combined_metrics"
