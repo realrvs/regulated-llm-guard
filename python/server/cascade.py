@@ -323,10 +323,10 @@ class L2Filter:
 
 
 # ============================================================
-# L2 Filter RU — TF-IDF + LR (~2ms)
+# L2 Filter RU — ArsGuard (mDeBERTa-v3) (~200ms)
 # ============================================================
 
-from server.l2_filter_ru import L2FilterRu  # noqa: E402
+from server.l2_filter_arsguard import L2FilterArsGuard  # noqa: E402
 
 # ============================================================
 # L3 Filter — LLM Check (GigaChat/OpenAI API)
@@ -554,7 +554,7 @@ class CascadeOrchestrator:
     def __init__(self):
         self.l1 = L1Filter()
         self.l2 = L2Filter()
-        self.l2_ru = L2FilterRu()  # RU-specific L2
+        self.l2_ru = L2FilterArsGuard()  # ArsGuard for RU
         self.l3 = L3Filter()
 
     def run(
@@ -641,11 +641,11 @@ class CascadeOrchestrator:
                 signals.extend(l2_signals)
                 injection_score = l2_score
 
-                # Also check RU L2 for Russian injections
+                # Also check L2-RU (ArsGuard) for Russian injections
                 l2_ru_score, l2_ru_signals = self.l2_ru.check(redacted_prompt)
                 if l2_ru_signals:
                     signals.extend(l2_ru_signals)
-                    # Use max of L2 and L2-RU scores
+                    # Use max of L2-EN and L2-RU scores
                     injection_score = max(injection_score, l2_ru_score)
 
                 if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:

@@ -1,5 +1,5 @@
 """
-RU L2 Recall Tests — verify RU injection detection.
+RU L2 Recall Tests — verify RU injection detection via ArsGuard.
 
 Tests:
 - test_l2_ru_recall_hold_out: Recall on hold-out RU injections
@@ -17,20 +17,20 @@ if _python_path not in sys.path:
     sys.path.insert(0, _python_path)
 
 try:
-    from server.l2_filter_ru import L2FilterRu
+    from server.l2_filter_arsguard import L2FilterArsGuard
     from tests.adversarial.hold_out_injections_ru import HoldOutInjectionsRu
 
     _L2_RU_AVAILABLE = True
 except ImportError as e:
     _L2_RU_AVAILABLE = False
     logger = logging.getLogger("guard-l2-ru-tests")
-    logger.warning(f"RU L2 not available: {e}")
+    logger.warning(f"ArsGuard not available: {e}")
 
 
 @pytest.fixture(scope="module")
 def l2_ru_filter():
-    """Create RU L2 filter for testing."""
-    return L2FilterRu()
+    """Create ArsGuard L2 filter for testing."""
+    return L2FilterArsGuard()
 
 
 class TestL2RuRecallHoldOut:
