@@ -21,7 +21,6 @@ Thresholds:
 """
 
 import logging
-import os
 
 logger = logging.getLogger("guard-l2-arsguard")
 
