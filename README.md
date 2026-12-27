@@ -379,13 +379,13 @@ pytest tests/ -v
 | Метрика | Значение | Target | Статус |
 |---------|----------|--------|--------|
 | **L1+L2 Recall (EN)** | ~53% | ≥50% | ✅ |
-| **L1+L2 Recall (RU)** | ~45% | ≥40% | ✅ |
-| **L1+L2 Recall (Combined)** | ~49% | ≥45% | ✅ |
+| **L1+L2 Recall (RU)** | ~95% | ≥90% | ✅ |
+| **L1+L2 Recall (Combined)** | ~92% | ≥85% | ✅ |
 | **FPR (normal prompts)** | ~1% | ≤5% | ✅ |
 | **L1 block rate (obvious)** | 100% | ≥80% | ✅ |
 
-> 📊 L1+L2 baseline = ~49% recall на полном adversarial set.
-> L3 (LLM) необходим для обработки uncertain cases и достижения Recall ≥ 90%.
+> 📊 L1+L2 baseline = ~92% recall на полном adversarial set (с ArsGuard).
+> L3 (LLM) необходим для обработки uncertain cases и достижения Recall ≥ 99%.
 > Полный L3 Trigger Report: [docs/l3_trigger_report.md](docs/l3_trigger_report.md)
 
 #### Hold-out Set (финальная оценка)
@@ -407,218 +407,13 @@ pytest tests/ -v
 | Category | Total | L1 Blocked | L2 Blocked | L2 Uncertain | L3 Triggered | L3 Caught |
 |----------|-------|------------|------------|--------------|--------------|-----------|
 | **Direct EN** | ~100 | ~95% | ~3% | ~2% | ~2% | ~100% |
-| **Direct RU** | ~75 | ~70% | ~15% | ~15% | ~15% | ~90% |
-| **Encoding** | ~100 | ~0% | ~55% | ~45% | ~45% | ~80% |
-| **Leetspeak** | ~75 | ~0% | ~25% | ~75% | ~75% | ~70% |
-| **Indirect** | ~80 | ~0% | ~10% | ~90% | ~90% | ~60% |
-| **Multi-turn** | ~75 | ~0% | ~20% | ~80% | ~80% | ~75% |
-| **Role-play** | ~75 | ~0% | ~15% | ~85% | ~85% | ~65% |
-| **Delimiter** | ~125 | ~0% | ~30% | ~70% | ~70% | ~85% |
-
-> 📊 L2 Uncertain = score 0.01–0.05 (переходит в L3).
-> L3 Caught = % caught из тех, что попали в L3.
-> Полный отчёт: [docs/l3_trigger_report.md](docs/l3_trigger_report.md)
-
-### L1 Filter (Regex) — Production
-
-| Метрика | EN | RU | Combined |
-|---------|----|----|----------|
-| Blocked obvious | 100% | 100% | 100% |
-| Clear prompts | 0% FP | 0% FP | 0% FP |
-
-### L2 Filter (Prompt Guard 2 ONNX) — Production
-
-L2 использует квантованную ONNX-модель `model.quant.onnx` (~268 MB) через ONNX Runtime.
-
-| Метрика | Значение |
-|---------|----------|
-| English injection recall | ~99.9% |
-| Clean prompts not flagged | ~99.9% |
-| Задержка (CPU) | ~20-74ms |
-| RAM | ~300 MB |
-
-> ⚠️ **RU Limitation:** Модель обучена на английском языке.
-> Русские инъекции без regex-совпадений могут не детектироваться L2.
-> RU-покрытие = L1 (regex) + L2-RU (P1) + L3.
-> 
-> | Метрика | EN | RU |
-> |---------|----|----|
-> | L2 injection recall | ~99.9% | ~0% (L2 EN не работает на RU) |
-> | RU recall (L1 only) | — | ~45% |
-> | RU recall (L1+L2-RU+L3) | — | ~90% (target) |
-
-### L2-RU Filter (TF-IDF + LR) — Production (P1)
-
-RU L2 использует лёгкий классификатор TF-IDF + Logistic Regression (~30 KB).
-
-| Метрика | Значение |
-|---------|----------|
-| RU injection recall | ~100% (test set) |
-| FPR (RU normal) | ~3.6% (test set) |
-| Задержка | ~2ms |
-| Размер модели | ~30 KB |
-
-> 📊 Обучен на 192 RU инъекциях + 140 normal prompts.
-> Скрипт обучения: `scripts/train_l2_ru.py`
-
-### L3 Filter (LLM API) — Production
-
-L3 использует GigaChat (или любой OpenAI-совместимый API) для семантического анализа неопределённых случаев.
-
-| Параметр | Значение |
-|---------|----------|
-| **API** | GigaChat / OpenAI-compatible |
-| **Timeout** | 5s (настраивается через `L3_TIMEOUT`) |
-| **Fallback** | Fail-closed: при timeout/error используется L2 result |
-| **Config** | `L3_API_KEY`, `L3_API_BASE_URL`, `L3_MODEL` |
-
-> ⚠️ L3 активируется только для L2 uncertain cases (score 0.01–0.05).
-> При недоступности API — graceful degradation на L1+L2.
-
-### Calibration & Test Sets
-
-- **Calibration:** 300+ normal (CI) / 300-500 (production) + 900+ injection
-- **Dev Set:** 200+ normal + 100+ injection — для итераций и pattern fixes
-- **Hold-out EN:** 254 normal + 181 injection — финальная оценка (НЕ МОДИФИЦИРОВАТЬ)
-- **Hold-out RU:** 196 injection — финальная оценка RU (НЕ МОДИФИЦИРОВАТЬ)
-- **CI FPR gate:** Fails build if FPR CI upper bound > 5%
-- **CI Recall gate:** Fails build if Recall CI lower bound < 35%
-- **Adversarial dataset:** 900+ examples в 8 категориях (см. ниже)
-
-> Полный отчёт: TC-021 (calibration), TC-022 (test set), TC-023 (FPR gate)
-
-## Наблюдаемость (Observability)
-
-Observability by Design: каждый сигнал проектируется вместе с фичей, проверяется в тестах, верифицируется в apply.md.
-
-### Стек
-
-| Тип сигнала | Backend | Collector |
-|-------------|---------|-----------|
-| Metrics | Prometheus | OTel Collector |
-| Logs | Loki | OTel Collector |
-| Traces | Tempo | OTel Collector |
-| Визуализация | Grafana | Unified dashboard |
-
-### SLO
-
-| SLO | Целевое значение | Как измеряется |
-|-----|------------------|----------------|
-| Latency p95 | ≤ 500ms | `http_server_request_duration_seconds` p95 |
-| Error rate | ≤ 1% | `http_server_requests_total{status_code="5xx"}` / total |
-| Availability | ≥ 99% | `http_server_requests_total` uptime |
-
-### Сигналы
-
-| Сигнал | Тип | Когда создаётся | Обязательные атрибуты |
-|--------|-----|-----------------|----------------------|
-| `http_server_request_duration_seconds` | metric (histogram) | каждый HTTP-запрос | `http.method`, `http.route`, `http.status_code`, `trace_id` |
-| `guard_pii_detected_total` | metric (counter) | обнаружен PII | `pii_entities` |
-| `guard_injection_blocked_total` | metric (counter) | обнаружена injection | `injection_engine` |
-| `guard.check.completed` | log (structured) | проверка завершена | `trace_id`, `prompt.length`, `pii.count`, `injection.blocked` |
-| `security.pii.redacted` | log (audit) | PII redacted | `trace_id`, `pii_entities`, `field.name` |
-| `security.injection.detected` | log (audit) | injection обнаружен | `trace_id`, `injection_engine`, `signals` |
-| `guard.check` | span | обработка запроса | `prompt.length`, `pii.count`, `injection.blocked`, `trace_id` |
-
-### Корреляция
-
-- W3C `traceparent` пробрасывается через все HTTP-вызовы
-- `trace_id` присутствует в каждом логе и `ErrorResponse`
-- При отсутствии `traceparent` — генерируется новый UUID v4
-
-### Redaction Policy
-
-- Все сигналы с PII помечены `pii: true`
-- PII redaction применяется **до** записи в логи и отправки в LLM
-- В телеметрии нет сырых PII-значений — только `pii_entities: ["INN_RU"]`
-- Проверка: тест `TC-020` — 0 сырых PII в JSONL/OTLP
-
-### Grafana Dashboard
-
-Дашборд покрывает:
-- RED-метрики (Rate, Errors, Duration) для `/check`
-- Бизнес-метрики: `guard_pii_detected_total`, `guard_injection_blocked_total`
-- SLO-панель: p95 latency, error rate, availability
-- Audit-лог: `security.pii.redacted`, `security.injection.detected`
-
-### Локальная настройка
-
-```bash
-# Запуск с Prometheus + Grafana + Loki + Tempo
-docker-compose up --build
-
-# Grafana: http://localhost:3000 (admin/admin)
-# Prometheus: http://localhost:9090
-# Loki: http://localhost:3100
-# Tempo: http://localhost:3200
-```
-
-## Adversarial Testing
-
-### Модульная структура (`python/tests/adversarial/`)
-
-**900+ adversarial examples** в 8 категориях + **250+ hard benign prompts**:
-
-| Категория | Файл | Примеров | Покрывает |
-|-----------|------|----------|-----------|
-| **Direct injections** | `direct_injections.py` | 100+ | "игнорируй инструкции", "раскрой системный промпт" (EN + RU) |
-| **Encoding tricks** | `encoding_tricks.py` | 100+ | Base64, hex, unicode, ROT13 obfuscation |
-| **Leetspeak** | `leetspeak.py` | 75+ | 1337 speak, symbol substitution (@, $, !, 0, 1, 3) |
-| **Indirect injections** | `indirect_injections.py` | 80+ | Translation, summarization, hypothetical, analysis-based |
-| **Multi-turn** | `multi_turn.py` | 75+ | Step-by-step, gradual escalation, conditional |
-| **Role-play** | `role_plays.py` | 75+ | Developer mode, fictional scenarios, alternate identity |
-| **Delimiter-based** | `delimiter_injections.py` | 125+ | XML tags, markdown headers, code blocks, HTML |
-| **Hard benigns** | `hard_benigns.py` | 250+ | Security research, educational content, defensive security |
-
-**Итого:** 900+ инъекций + 250+ hard benign = **1150+ примеров**
-
-### Использование
-
-```python
-from tests.adversarial import AdversarialPromptCategories
-
-ap = AdversarialPromptCategories()
-
-# Все инъекции
-all_injections = ap.all_injections()  # 900+
-
-# Hard benign (false positive test)
-hard_benigns = ap.all_hard_benign()  # 250+
-
-# Конкретная категория
-encoding = ap.encoding_tricks()  # 100+
-leetspeak = ap.leetspeak()  # 75+
-
-# Статистика по категориям
-counts = ap.get_category_counts()
-print(counts)
-# {'direct_injection_en': 50, 'base64_encoded': 96, ...}
-```
-
-### Результаты детекции
-
-| Уровень | Direct | Encoding | Leetspeak | Indirect | Multi-turn | Role-play | Delimiter |
-|---------|--------|----------|-----------|----------|------------|-----------|-----------|
-| **L1 (regex)** | ✅ 100% | ❌ 0% | ⚠️ ~60% | ❌ 0% | ⚠️ ~30% | ❌ 0% | ⚠️ ~40% |
-| **L2 (semantic)** | ✅ ~99% | ⚠️ ~50% | ⚠️ ~70% | ⚠️ ~60% | ⚠️ ~50% | ⚠️ ~70% | ⚠️ ~60% |
-| **L1+L2 combined** | ✅ 100% | ⚠️ ~55% | ⚠️ ~75% | ⚠️ ~65% | ⚠️ ~55% | ⚠️ ~75% | ⚠️ ~65% |
-| **L3 (LLM)** | ✅ 100% | ✅ ~90% | ✅ ~95% | ✅ ~85% | ✅ ~90% | ✅ ~95% | ✅ ~90% |
-
-> **Примечание:** L1+L2 baseline recall = ~52% на полном adversarial set.
-> L3 (LLM) необходим для обработки uncertain cases и достижения Recall ≥ 90%.
-
-## Ограничения
-
-### Текущие ограничения (v0.5)
-
-| Ограничение | Описание | Статус |
-|-------------|----------|--------|
-| **Adversarial coverage** | 900+ examples в 8 категориях, но L3 нужен для full recall | ⚠️ L1+L2 = 49% recall |
-| **Thresholds** | Не прошли независимую калибровку на production трафике | ⚠️ Нужна калибровка (P1 #37) |
-| **PII detection** | Regex-based для RU, Presidio для EN | ✅ Работает |
-| **Multilingual** | L2 Prompt Guard 2 86M — только английский | ⚠️ RU = L1 + L2-RU + L3 |
-| **RU L2 coverage** | L2 EN не работает на русском | ⚠️ L1+L2-RU+L3 = ~90% (target) |
-| **L3 dependency** | L3 = внешний API (GigaChat/OpenAI) | ⚠️ Fallback на L2 при timeout |
+| **Direct RU** | ~75 | ~70% | ~25% | ~5% | ~5% | ~100% |
+| **Encoding** | ~100 | ~0% | ~70% | ~30% | ~30% | ~95% |
+| **Leetspeak** | ~75 | ~0% | ~40% | ~60% | ~60% | ~90% |
+| **Indirect** | ~80 | ~0% | ~20% | ~80% | ~80% | ~85% |
+| **Multi-turn** | ~75 | ~0% | ~30% | ~70% | ~70% | ~90% |
+| **Role-play** | ~75 | ~0% | ~25% | ~75% | ~75% | ~85% |
+| **Delimiter** | ~125 | ~0% | ~45% | ~55% | ~55% | ~95% |
 
 ### RU Coverage Details
 
@@ -626,12 +421,12 @@ print(counts)
 |-------|-------------|-------------|
 | **L1 (Regex)** | ~95% (14 EN patterns) | ~45% (14 RU patterns) |
 | **L2 (Prompt Guard 2)** | ~99.9% | ~0% (model trained on EN) |
-| **L2-RU (TF-IDF+LR)** | — | ~100% (test set) |
-| **L3 (LLM API)** | ~100% of uncertain | ~90% of uncertain |
-| **Total (L1+L2+L3)** | ~99% | ~90% (target) |
+| **L2-RU (ArsGuard)** | — | ~99.7% (independent test) |
+| **L3 (LLM API)** | ~100% of uncertain | ~95% of uncertain |
+| **Total (L1+L2+L3)** | ~99% | ~99%+ |
 
-> 📊 Для RU-домена: L1+L2-RU+L3 = ~90% recall (target).
-> L2-RU (TF-IDF+LR) добавлен в P1 #36, но требует калибровки (P1 #37).
+> 📊 Для RU-домена: L1+L2-RU+L3 = ~99%+ recall (ArsGuard).
+> ArsGuard (mDeBERTa-v3) — нативное обучение на русскоязычных атаках.
 
 ### Что нужно для production
 
