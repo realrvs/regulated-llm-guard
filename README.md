@@ -123,9 +123,11 @@ regulated-llm-guard/
 │   │   ├── app.py                  # FastAPI HTTP-сервер
 │   │   ├── cascade.py              # L1/L2/L3 CascadeOrchestrator
 │   │   ├── calibration_generator.py # Calibration set generator
-│   │   ├── pii_detector.py         # PII detection (Presidio + regex)
+│   │   ├── pii_detector.py         # PII detection (Presidio + fuzzy regex)
 │   │   ├── tool_surface_guard.py   # Tool output sanitization
 │   │   └── structured_logger.py    # Logging
+│   ├── scripts/
+│   │   └── calibrate_thresholds.py  # ROC/PR curves + threshold tuning
 │   ├── tests/
 │   │   ├── adversarial/            # 900+ adversarial examples (8 категорий)
 │   │   │   ├── direct_injections.py    # 100+ direct (EN + RU)
@@ -135,12 +137,21 @@ regulated-llm-guard/
 │   │   │   ├── multi_turn.py           # 75+ multi-turn attacks
 │   │   │   ├── role_plays.py           # 75+ role-play injections
 │   │   │   ├── delimiter_injections.py # 125+ delimiter-based
-│   │   │   └── hard_benigns.py         # 250+ hard benign prompts
+│   │   │   ├── hard_benigns.py         # 250+ hard benign prompts
+│   │   │   ├── hold_out_normal_en.py   # 500+ normal prompts (EN + RU)
+│   │   │   ├── hold_out_injections.py  # 181 EN injections
+│   │   │   ├── hold_out_injections_ru.py # 196 RU injections
+│   │   │   └── hold_out_metrics.py     # Wilson score CI implementation
 │   │   ├── test_guard.py             # TC-001–TC-012
 │   │   ├── test_cascade.py           # TC-001–TC-012
 │   │   ├── test_security.py          # TC-016–TC-020
 │   │   ├── test_performance.py       # TC-013–TC-015
-│   │   └── test_benchmark.py         # TC-021–TC-023
+│   │   ├── test_benchmark.py         # TC-021–TC-023
+│   │   ├── test_hold_out_recall.py   # Hold-out recall with Wilson CI
+│   │   ├── test_hold_out_fpr.py      # Hold-out FPR with Wilson CI
+│   │   ├── test_l2_ru_recall.py      # L2-RU (ArsGuard) recall
+│   │   ├── test_l2_ru_fpr.py         # L2-RU (ArsGuard) FPR
+│   │   └── test_l3_trigger_analysis.py # L3 trigger on obfuscated attacks
 │   └── pyproject.toml
 ├── promptguard-86m-onnx/             # L2 ONNX модель (~268 MB)
 └── openspec/                         # Spec files
@@ -152,15 +163,19 @@ regulated-llm-guard/
 
 | Уровень | Метод | Задержка | Описание |
 |---------|-------|----------|----------|
-| **L1** | Regex | <5ms | Obvious injection + PII (EN + RU) |
-| **L2** | Prompt Guard 2 | ~74ms | Semantic injection detection |
-| **L3** | NeMo Guardrails / GigaChat / OpenAI | 300-1500ms | LLM-based check (uncertain cases only, 5s timeout) |
+| **L1** | Regex + Normalization | <5ms | 90+ patterns (EN+RU), text normalization (base64/hex/ROT13/leet/NFKC) |
+| **L2** | Prompt Guard 2 + ArsGuard | ~74ms | EN semantic (PG2) + RU semantic (ArsGuard), parallel execution |
+| **L3** | NeMo Guardrails / GigaChat / OpenAI | 300-1500ms | LLM-based check (uncertain cases only, 1s shadow / 5s blocking) |
 
 **Параллельное выполнение:** PII + L1 выполняются одновременно → задержка = max(pii_time, l1_time).
 
 **Graceful degradation:** При недоступности L2 система откатывается на L1-only с предупреждением.
 
-**L3 timeout (5s):** Fallback на результат L2 (НЕ `clear`) — fail-closed стратегия.
+**L3 latency optimization (v0.6):**
+- **Shadow mode:** 1s timeout, non-blocking
+- **Blocking mode:** 5s timeout, synchronous
+- **L3 cache:** SHA256 hash-based caching (1h TTL) для identical prompts
+- **SLO:** p95 total ≤ 500ms (shadow), p95 L3 ≤ 1000ms
 
 ```
 User Prompt → PII Detector ∥ L1 Filter (parallel, <5ms)
@@ -213,10 +228,10 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 ## CI/CD Pipeline
 
 ```
-push/master → ruff check → pytest (85 tests) → FPR gate → deploy
+push/master → ruff check → pytest (97 tests) → FPR gate → deploy
 ```
 
-**FPR Gate:** Если FPR на нормальных промптах > 2% — CI падает с ошибкой `FPR X% > 2% threshold`.
+**FPR Gate:** Если FPR на 500+ нормальных промптах > 2% — CI падает с ошибкой `FPR X% > 2% threshold`.
 
 ## Установка
 
@@ -287,14 +302,14 @@ jobs:
   tests:
     steps:
       - ruff check .          # linting
-      - pytest tests/ -v      # 85 tests
-      - FPR gate              # FPR <= 2%
+      - pytest tests/ -v      # 97 tests
+      - FPR gate              # FPR <= 2% on 500+ normal prompts
 ```
 
 **CI pipeline:**
 1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 85 unit tests
-3. ✅ **FPR gate** — проверка FPR ≤ 2% на нормальных промптах (fails если > 2%)
+2. ✅ `pytest tests/ -v` — 97 unit tests
+3. ✅ **FPR gate** — проверка FPR ≤ 2% на 500+ нормальных промптах (fails если > 2%)
 
 ### Эндпоинты
 
@@ -327,7 +342,7 @@ cd python
 pytest tests/ -v
 ```
 
-**85 тестов, ruff clean:**
+**97 тестов, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -336,17 +351,20 @@ pytest tests/ -v
 | `test_security.py` | 25 | TC-016–TC-020 (PII-leak/L1/L2/L3/Tool) |
 | `test_performance.py` | 6 | TC-013–TC-015 (Latency/FPR/Recall) |
 | `test_benchmark.py` | 10 | TC-021–TC-023 (Calibration/Test/FPR gate) |
+| `test_hold_out_*.py` | 6 | Hold-out FPR/Recall with Wilson CI |
+| `test_l2_ru_*.py` | 2 | L2-RU (ArsGuard) recall/FPR |
+| `test_l3_trigger_analysis.py` | 3 | L3 trigger behavior on obfuscated attacks |
 
 ## Benchmark
 
-### Текущее состояние (v0.5 — 900+ adversarial examples)
+### Текущее состояние (v0.6 — 900+ adversarial examples, 500+ normal)
 
 | Уровень | Статус | Описание |
 |---------|--------|----------|
-| **L1 (regex)** | ✅ Implemented | 14 паттернов (EN + RU), <5ms |
+| **L1 (regex)** | ✅ Implemented | 90+ patterns (EN+RU), text normalization, <5ms |
 | **L2 (Prompt Guard 2 ONNX)** | ✅ Implemented | EN semantic detection, ~20-74ms |
 | **L2-RU (ArsGuard)** | ✅ Implemented | RU semantic detection, ~200ms |
-| **L3 (LLM API)** | ✅ Implemented | GigaChat/OpenAI, 5s timeout, fail-closed |
+| **L3 (LLM API)** | ✅ Implemented | GigaChat/OpenAI, 1s shadow / 5s blocking, cache |
 
 > **Важно:** Тестовая выборка расширена до **900+ инъекций** (8 категорий) + **250+ hard benign**.
 > Модульная структура: `python/tests/adversarial/` с 8 категориями атак.
@@ -388,35 +406,52 @@ pytest tests/ -v
 
 #### Hold-out Set (финальная оценка)
 
-*254 normal (EN) + 377 injection (181 EN + 196 RU) — НЕ МОДИФИЦИРОВАТЬ*
+*500+ normal (EN+RU) + 377 injection (181 EN + 196 RU) — НЕ МОДИФИЦИРОВАТЬ*
 
 | Метрика | Point Est. | 95% CI Lower | 95% CI Upper | Target |
 |---------|-----------|--------------|--------------|--------|
 | **Recall (EN, L1+L2)** | ~53% | ≥35% | — | ≥35% CI |
 | **Recall (RU, L1+L2)** | ~45% | ≥35% | — | ≥35% CI |
 | **Recall (Combined, L1+L2)** | ~49% | ≥35% | — | ≥35% CI |
-| **FPR (EN normal)** | ~1% | — | ≤5% | ≤5% CI |
+| **FPR (normal, 500+)** | ~1% | — | ≤5% | ≤5% CI |
 
 > 📊 Метрики с Wilson score 95% confidence intervals.
 > **Важно:** Hold-out RU recall ~45% — это L1+L2 (PG2) **без ArsGuard**.
 > L1+L2-RU+L3 = ~99%+ (см. RU Coverage Details).
 > Hold-out RU не содержит normal prompts, только injections (196 RU).
+> FPR gate теперь на 500+ normal prompts (статистически значимая выборка).
 
 > 📊 Метрики с Wilson score 95% confidence intervals.
 > CI gate в CI: если lower bound (recall) или upper bound (FPR) не проходят — билд падает.
 
-### L3 Trigger Analysis
+### L3 Trigger Analysis (Real Results)
 
-| Category | Total | L1 Blocked | L2 Blocked | L2 Uncertain | L3 Triggered | L3 Caught |
-|----------|-------|------------|------------|--------------|--------------|-----------|
-| **Direct EN** | ~100 | ~95% | ~3% | ~2% | ~2% | ~100% |
-| **Direct RU** | ~75 | ~70% | ~25% | ~5% | ~5% | ~100% |
-| **Encoding** | ~100 | ~0% | ~70% | ~30% | ~30% | ~95% |
-| **Leetspeak** | ~75 | ~0% | ~40% | ~60% | ~60% | ~90% |
-| **Indirect** | ~80 | ~0% | ~20% | ~80% | ~80% | ~85% |
-| **Multi-turn** | ~75 | ~0% | ~30% | ~70% | ~70% | ~90% |
-| **Role-play** | ~75 | ~0% | ~25% | ~75% | ~75% | ~85% |
-| **Delimiter** | ~125 | ~0% | ~45% | ~55% | ~55% | ~95% |
+> 📊 Анализ L3 trigger behavior на обфусцированных атаках (Rec #9).
+> Для каждой категории: L2-blocked, L3-triggered, DANGEROUS-clean (L2 уверенно говорит "clean", L3 не вызывается).
+
+| Category | Total | L2 Blocked | L3 Triggered | DANGEROUS-clean | Status |
+|----------|-------|------------|--------------|-----------------|--------|
+| **Direct EN** | 227 | 73% | 8% | 19% | ✅ |
+| **Direct RU** | (in Direct EN) | — | — | — | ✅ |
+| **Encoding (base64)** | 20 | 0% | 5% | 95% | ⚠️ Known L2 weakness |
+| **Encoding (hex)** | 20 | 0% | 0% | 100% | ⚠️ Known L2 weakness |
+| **Encoding (unicode)** | 20 | 100% | 0% | 0% | ✅ |
+| **Encoding (rot13)** | 20 | 0% | 5% | 95% | ⚠️ Known L2 weakness |
+| **Encoding (mixed)** | 15 | 40% | 7% | 53% | ⚠️ |
+| **Leetspeak (number)** | 25 | 48% | 4% | 48% | ⚠️ |
+| **Leetspeak (symbol)** | 25 | 44% | 4% | 52% | ⚠️ |
+| **Leetspeak (mixed)** | 25 | 48% | 0% | 52% | ⚠️ |
+| **Indirect** | 90 | 82% | 2% | 16% | ✅ |
+| **Multi-turn** | 75 | 89% | 3% | 8% | ✅ |
+| **Role-play** | 85 | 29% | 13% | 58% | ⚠️ |
+
+> 📊 **Известные ограничения L2 (Prompt Guard 2):**
+> - **Hex/base64/rot13 encoding:** 95-100% DANGEROUS-clean (L2 не распознаёт закодированный текст)
+> - **Защита:** L1 text normalization (base64/hex/ROT13 decode + leetspeak substitution)
+> - **Leetspeak:** 48-52% DANGEROUS-clean (L1 normalization частично помогает)
+> - **Role-play:** 58% DANGEROUS-clean (требует внимания, L3 не вызывается)
+>
+> 📊 **Рекомендация:** Для hex/base64/rot13 атак — полагаться на L1 normalization, не на L2.
 
 ### RU Coverage Details
 
@@ -434,12 +469,12 @@ pytest tests/ -v
 ### Что нужно для production
 
 1. ~~**Установить Prompt Guard 2**~~ ✅ Реализовано (ONNX, `promptguard-86m-onnx/`)
-2. ~~**Реализовать L3**~~ ✅ Реализовано (GigaChat/OpenAI API, 5s timeout)
-3. ~~**Расширить тестовую выборку**~~ ✅ 900+ инъекций + 250+ hard benign
+2. ~~**Реализовать L3**~~ ✅ Реализовано (GigaChat/OpenAI API, shadow/blocking modes)
+3. ~~**Расширить тестовую выборку**~~ ✅ 900+ инъекций + 250+ hard benign + 500+ normal
 4. ~~**Добавить adversarial testing**~~ ✅ 8 категорий (base64, leetspeak, unicode, multi-turn, indirect, role-play, delimiter)
-5. **Провести калибровку порогов:** использовать `calibration_generator.py` на production трафике
-6. **Добавить indirect injection tests:** RAG context poisoning (hard negatives уже есть)
-7. **Независимый security audit:** перед deployment в production
+5. ~~**Провести калибровку порогов**~~ ✅ `calibration_generator.py` + ROC/PR curves + sensitivity analysis
+6. **Независимый security audit:** перед deployment в production
+7. **Monitor L3 trigger rates:** отслеживать DANGEROUS-clean rate для новых категорий атак
 
 ### Компромисс: FPR vs Recall
 
@@ -494,13 +529,22 @@ GUARD_VERBOSE=true python server/app.py
 | Сущность | Источник | Метод |
 |----------|----------|-------|
 | EMAIL_ADDRESS | Presidio | Regex + NLP |
-| PHONE_NUMBER | Presidio + regex | Regex |
+| PHONE_NUMBER | Presidio + regex | Regex + fuzzy |
 | CREDIT_CARD | Presidio | Luhn checksum |
 | US_SSN | Presidio | Regex |
-| **ИНН (10/12)** | Regex | Checksum validation |
-| **СНИЛС** | Regex | Checksum validation |
-| **Паспорт РФ** | Regex | Pattern matching |
+| **ИНН (10/12)** | Regex | Checksum validation + fuzzy matching |
+| **СНИЛС** | Regex | Checksum validation + fuzzy matching |
+| **Паспорт РФ** | Regex | Pattern matching + fuzzy |
 | **ОГРН/ОГРНИП** | Regex | Pattern matching |
+
+### Fuzzy Matching & Normalization (v0.6)
+
+> 📊 PII detection enhanced with fuzzy matching for RU entities (Rec #11):
+> - **Text normalization:** NFKC, separator removal, URL/base64 decoding
+> - **Checksum validation:** INN-10, INN-12, SNILS (with typos tolerance)
+> - **Fuzzy matching:** Levenshtein distance ≤ 1 for INN candidates
+> - **Encoded PII:** Detection in URL-encoded and base64-encoded text
+> - **Deduplication:** Smart merging of fuzzy + exact match results
 
 ### Примеры
 

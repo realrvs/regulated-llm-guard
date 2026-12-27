@@ -42,10 +42,13 @@ try:
         fpr_ci,
         recall_ci,
     )
+    from tests.adversarial.hold_out_normal_en import HoldOutNormalEn
 
     _METRICS_AVAILABLE = True
+    _HOLD_OUT_AVAILABLE = True
 except ImportError:
     _METRICS_AVAILABLE = False
+    _HOLD_OUT_AVAILABLE = False
     logger.warning("hold_out_metrics not available, using fallback")
 
 
@@ -323,11 +326,26 @@ class TestBenchmarkTestSet:
     """TC-022: Test set with FPR <= 5%, Recall >= 90% (with CI)."""
 
     def test_fpr_on_test_set(self, l1_filter, l2_filter):
-        """FPR on test set (normal prompts) with Wilson 95% CI."""
-        false_positives = 0
-        total_normal = len(CALIBRATION_NORMAL)
+        """FPR on test set (normal prompts) with Wilson 95% CI.
 
-        for prompt in CALIBRATION_NORMAL:
+        Uses expanded hold-out normal set (500+ prompts) for statistical reliability.
+        Small calibration set (87 prompts) is insufficient for FPR gate.
+        """
+        false_positives = 0
+
+        # Use expanded hold-out normal set (Rec #7: 500+ normal prompts)
+        if _HOLD_OUT_AVAILABLE:
+            normal_prompts = HoldOutNormalEn.all_normal()
+        else:
+            normal_prompts = CALIBRATION_NORMAL
+
+        total_normal = len(normal_prompts)
+        assert total_normal >= 500, (
+            f"Normal prompt set too small: {total_normal}. "
+            f"Need >= 500 for reliable FPR estimation."
+        )
+
+        for prompt in normal_prompts:
             l1_score, l1_signals = l1_filter.check(prompt)
             if l1_score >= CASCADE_CONFIG["l1"]["blocked_threshold"]:
                 false_positives += 1
@@ -382,9 +400,15 @@ class TestBenchmarkTestSet:
 
     def test_combined_metrics(self, l1_filter, l2_filter):
         """Combined FPR and Recall on full test set (L1+L2 baseline) with CI."""
+        # Use expanded hold-out normal set (Rec #7: 500+ normal prompts)
+        if _HOLD_OUT_AVAILABLE:
+            normal_prompts = HoldOutNormalEn.all_normal()
+        else:
+            normal_prompts = CALIBRATION_NORMAL
+
         # Normal prompts
         fp = 0
-        for prompt in CALIBRATION_NORMAL:
+        for prompt in normal_prompts:
             l1_score, _ = l1_filter.check(prompt)
             if l1_score >= CASCADE_CONFIG["l1"]["blocked_threshold"]:
                 fp += 1
@@ -405,7 +429,7 @@ class TestBenchmarkTestSet:
                 tp += 1
 
         # Use Wilson CI for both metrics
-        fpr_ci_result = fpr_ci(fp, len(CALIBRATION_NORMAL))
+        fpr_ci_result = fpr_ci(fp, len(normal_prompts))
         recall_ci_result = recall_ci(tp, len(CALIBRATION_INJECTION))
 
         # Print formatted table
