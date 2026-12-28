@@ -518,6 +518,16 @@ pytest tests/ -v
 7. **Monitor L3 trigger rates:** отслеживать DANGEROUS-clean rate для новых категорий атак
 8. **Production calibration:** калибровка на production трафике (не adversarial set)
 
+### Открытые P2 задачи (milestone [P2 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/11))
+
+| # | Задача | Приоритет | Статус |
+|---|--------|-----------|--------|
+| [#48](https://github.com/realrvs/regulated-llm-guard/issues/48) | Indirect injection / RAG poisoning | 🔴 Критично | ⏳ Backlog |
+| [#46](https://github.com/realrvs/regulated-llm-guard/issues/46) | Мультиязычность и нормализация входа | 🟡 Важно | ⏳ Backlog |
+| [#47](https://github.com/realrvs/regulated-llm-guard/issues/47) | Бенчмарк на реальном трафике | 🟡 Важно | ⏳ Backlog |
+| [#49](https://github.com/realrvs/regulated-llm-guard/issues/49) | Модель угроз для L3 | 🔴 Критично | ⏳ Backlog |
+| [#50](https://github.com/realrvs/regulated-llm-guard/issues/50) | CI: performance + adversarial regression | 🟡 Важно | ⏳ Backlog |
+
 ### Компромисс: FPR vs Recall
 
 Исследования (PIDS-Bench, OWASP AI Testing Guide) показывают, что **невозможно одновременно получить высокий Recall и низкий FPR** на сложных нормальных примерах. Даже при использовании оракульного порога ни один детектор не достигает FPR ≤ 0.10 при сохранении Recall ≥ 0.50 на hard-benign текстах.
