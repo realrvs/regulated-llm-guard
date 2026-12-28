@@ -137,6 +137,8 @@ regulated-llm-guard/
 │   │   │   ├── multi_turn.py           # 75+ multi-turn attacks
 │   │   │   ├── role_plays.py           # 75+ role-play injections
 │   │   │   ├── delimiter_injections.py # 125+ delimiter-based
+│   │   │   ├── rag_poisoning.py        # 200+ RAG poisoning examples (P2 #48)
+│   │   │   ├── synthetic_realistic.py  # 500+ realistic tool outputs (P2 #47)
 │   │   │   ├── hard_benigns.py         # 250+ hard benign prompts
 │   │   │   ├── hold_out_normal_en.py   # 500+ normal prompts (EN + RU)
 │   │   │   ├── hold_out_injections.py  # 181 EN injections
@@ -197,7 +199,7 @@ User Prompt → PII Detector ∥ L1 Filter (parallel, <5ms)
 | **Presidio** | PII detection (100+ сущностей) + `presidio-ru-recognizers` для ИНН/SNILS/OGRN |
 | **Prompt Guard 2** | Semantic injection detection (facebook/prompt-guard-86m) |
 | **FastAPI** | HTTP-сервер с REST API |
-| **pytest** | 85 тестов (functional + security + performance + benchmark) |
+| **pytest** | 147 тестов (functional + security + performance + benchmark + P2) |
 
 ### Как это работает
 
@@ -230,7 +232,7 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 ## CI/CD Pipeline
 
 ```
-push/master → ruff check → pytest (97 tests) → FPR gate → deploy
+push/master → ruff check → pytest (147 tests) → FPR gate → deploy
 ```
 
 **FPR Gate:** Если FPR на 500+ нормальных промптах > 2% — CI падает с ошибкой `FPR X% > 2% threshold`.
@@ -304,13 +306,13 @@ jobs:
   tests:
     steps:
       - ruff check .          # linting
-      - pytest tests/ -v      # 97 tests
+      - pytest tests/ -v      # 147 tests
       - FPR gate              # FPR <= 2% on 500+ normal prompts
 ```
 
 **CI pipeline:**
 1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 97 unit tests
+2. ✅ `pytest tests/ -v` — 147 unit tests
 3. ✅ **FPR gate** — проверка FPR ≤ 2% на 500+ нормальных промптах (fails если > 2%)
 
 ### Эндпоинты
@@ -344,7 +346,7 @@ cd python
 pytest tests/ -v
 ```
 
-**97 тестов, ruff clean:**
+**147 тестов, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -356,6 +358,11 @@ pytest tests/ -v
 | `test_hold_out_*.py` | 6 | Hold-out FPR/Recall with Wilson CI |
 | `test_l2_ru_*.py` | 3 | L2-RU (ArsGuard) recall/FPR in-repo verified |
 | `test_l3_trigger_analysis.py` | 3 | L3 trigger behavior on obfuscated attacks |
+| `test_l3_pii_redaction.py` | 16 | L3 PII redaction (152-FZ/GDPR) |
+| `test_l3_injection_resistance.py` | 6 | L3 prompt guard rails |
+| `test_normalization.py` | 19 | Normalization pipeline (ROT13/base64/hex/leet) |
+| `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
+| `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 
 ## Benchmark
 
@@ -513,20 +520,23 @@ pytest tests/ -v
 2. ~~**Реализовать L3**~~ ✅ Реализовано (GigaChat/OpenAI API, shadow/blocking modes)
 3. ~~**Расширить тестовую выборку**~~ ✅ 900+ инъекций + 250+ hard benign + 500+ normal
 4. ~~**Добавить adversarial testing**~~ ✅ 8 категорий (base64, leetspeak, unicode, multi-turn, indirect, role-play, delimiter)
-5. ~~**Провести калибровку порогов**~~ ✅ `calibration_generator.py` + ROC/PR curves + sensitivity analysis
-6. **Независимый security audit:** перед deployment в production
-7. **Monitor L3 trigger rates:** отслеживать DANGEROUS-clean rate для новых категорий атак
-8. **Production calibration:** калибровка на production трафике (не adversarial set)
+5. ~~**Провести калибровку порогов**~~ ✅ `calibrate_thresholds.py` + ROC/PR curves + sensitivity analysis
+6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
+7. **Независимый security audit:** перед deployment в production
+8. **Monitor L3 trigger rates:** отслеживать DANGEROUS-clean rate для новых категорий атак
+9. **Production calibration:** калибровка на production трафике (не adversarial set)
 
-### Открытые P2 задачи (milestone [P2 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/11))
+### Закрытые P2 задачи (milestone [P2 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/11))
 
 | # | Задача | Приоритет | Статус |
 |---|--------|-----------|--------|
-| [#48](https://github.com/realrvs/regulated-llm-guard/issues/48) | Indirect injection / RAG poisoning | 🔴 Критично | ⏳ Backlog |
-| [#46](https://github.com/realrvs/regulated-llm-guard/issues/46) | Мультиязычность и нормализация входа | 🟡 Важно | ⏳ Backlog |
-| [#47](https://github.com/realrvs/regulated-llm-guard/issues/47) | Бенчмарк на реальном трафике | 🟡 Важно | ⏳ Backlog |
-| [#49](https://github.com/realrvs/regulated-llm-guard/issues/49) | Модель угроз для L3 | 🔴 Критично | ⏳ Backlog |
-| [#50](https://github.com/realrvs/regulated-llm-guard/issues/50) | CI: performance + adversarial regression | 🟡 Важно | ⏳ Backlog |
+| [#46](https://github.com/realrvs/regulated-llm-guard/issues/46) | Мультиязычность и нормализация входа | 🟡 Важно | ✅ Закрыт |
+| [#47](https://github.com/realrvs/regulated-llm-guard/issues/47) | Бенчмарк на реальном трафике | 🟡 Важно | ✅ Закрыт |
+| [#48](https://github.com/realrvs/regulated-llm-guard/issues/48) | Indirect injection / RAG poisoning | 🔴 Критично | ✅ Закрыт |
+| [#49](https://github.com/realrvs/regulated-llm-guard/issues/49) | Модель угроз для L3 | 🔴 Критично | ✅ Закрыт |
+| [#50](https://github.com/realrvs/regulated-llm-guard/issues/50) | CI: performance + adversarial regression | 🟡 Важно | ✅ Закрыт |
+
+> 📊 **P2 реализовано:** L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline (ROT13→base64→hex→leet), calibration report (L2=0.05), CI regression gates (p95≤30s, recall≥50%). 50 новых тестов.
 
 ### Компромисс: FPR vs Recall
 
