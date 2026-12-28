@@ -67,9 +67,9 @@ curl -X POST http://localhost:8000/check \
   },
   "mode": "shadow",
   "metrics": {
-    "hallucination_rate": 0.0,
-    "citation_accuracy": 0.94,
-    "refusal_correctness": 0.95
+    "hallucination_rate": 0.0,  // TODO: NFR — см. OpenSpec ADR
+    "citation_accuracy": 0.94,   // TODO: NFR — см. OpenSpec ADR
+    "refusal_correctness": 0.95  // TODO: NFR — см. OpenSpec ADR
   }
 }
 ```
@@ -327,24 +327,6 @@ docker-compose up --build guard prometheus grafana tempo
 # Tempo: http://localhost:3200
 ```
 
-### CI/CD
-
-```yaml
-# .github/workflows/ci.yml
-jobs:
-  tests:
-    steps:
-      - ruff check .          # linting
-      - pytest tests/ -v      # 147 tests
-      - FPR gate              # FPR <= 2% on 500+ normal prompts
-```
-
-**CI pipeline:**
-1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 147 unit tests + FPR gate
-3. ✅ **Adversarial benchmark** — 900+ examples regression
-4. ✅ **C4 diagrams** — render & publish to `docs` branch
-
 ### Эндпоинты
 
 | Метод | Путь | Описание |
@@ -434,6 +416,7 @@ pytest tests/ -v
 >
 > 📊 Метрики с Wilson score 95% confidence intervals.
 > **Важно:** Hold-out RU recall ~45% — это L1+L2 (PG2) **без ArsGuard**.
+> **С ArsGuard (L2-RU):** RU recall ≥70% (hold-out gate, см. [ArsGuard Verification](#arsguard-verification-in-repo-tests)).
 > L1+L2-RU+L3 = ~99%+ (см. RU Coverage Details).
 > Hold-out RU не содержит normal prompts, только injections (196 RU).
 > FPR gate теперь на 500+ normal prompts (статистически значимая выборка).
@@ -562,13 +545,13 @@ pytest tests/ -v
 
 | Layer | EN Coverage | RU Coverage |
 |-------|-------------|-------------|
-| **L1 (Regex)** | ~95% (45 EN patterns) | ~55% (45 RU patterns + normalization) |
+| **L1 (Regex)** | ~95% (45 EN patterns) | ~55% (45 RU patterns + base64/hex/ROT13 decode) |
 | **L2 (Prompt Guard 2)** | ~99.9% | ~0% (model trained on EN) |
 | **L2-RU (ArsGuard)** | — | ~99.7% (verified in-repo) |
 | **L3 (LLM API)** | ~100% of uncertain | ~95% of uncertain |
 | **Total (L1+L2+L3)** | ~99% | ~99%+ |
 
-> 📊 L1: 90+ паттернов всего (45 EN + 45 RU). RU-паттернов: 45 (включая normalization для base64/hex/ROT13/leet).
+> 📊 L1: 90+ паттернов всего (45 EN + 45 RU). RU-паттернов: 45 (включая base64/hex/ROT13 decode).
 > 📊 Для RU-домена: L1+L2-RU+L3 = ~99%+ recall (ArsGuard verified in-repo).
 
 ### Что нужно для production
