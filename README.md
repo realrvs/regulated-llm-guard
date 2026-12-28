@@ -177,6 +177,7 @@ regulated-llm-guard/
 - **Shadow mode:** 1s timeout, non-blocking
 - **Blocking mode:** 5s timeout, synchronous
 - **L3 cache:** SHA256 hash-based caching (1h TTL) для identical prompts
+- **L3 PII redaction (P2 #49):** все PII заменяется на `[REDACTED]` перед вызовом LLM API (152-FZ/GDPR)
 - **SLO:** p95 total ≤500ms (**L1+L2 only, без L3**)
 - **SLO L3:** p95 L3 ≤1000ms (shadow mode)
 - **Trigger rate:** 30-55% на adversarial set, ~5-10% на production трафике
@@ -189,6 +190,9 @@ User Prompt → PII Detector ∥ L1 Filter (parallel, <5ms)
               L2 Filter (Prompt Guard 2, ~74ms)
                     ↓
               Uncertain? → L3 Filter (LLM, 300-1500ms)
+              [PII redacted before API call]
+
+Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 ```
 
 ### Python + NeMo Guardrails + Presidio — production-ready фреймворк:
@@ -232,12 +236,37 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 ## CI/CD Pipeline
 
 ```
-push/master → ruff check → pytest (147 tests) → FPR gate → deploy
+push/master → 3 parallel jobs:
+  1. pytest + ruff  → linting + 147 tests + FPR gate
+  2. Adversarial    → 900+ examples regression
+  3. C4 diagrams    → render & publish to docs branch
 ```
 
 **FPR Gate:** Если FPR на 500+ нормальных промптах > 2% — CI падает с ошибкой `FPR X% > 2% threshold`.
 
-## Установка
+### CI/CD
+
+```yaml
+# .github/workflows/ci.yml
+jobs:
+  pytest-ruff:
+    steps:
+      - ruff check .          # linting
+      - pytest tests/ -v      # 147 tests
+      - FPR gate              # FPR <= 2% on 500+ normal prompts
+  adversarial-benchmark:
+    steps:
+      - pytest test_benchmark.py  # 900+ adversarial examples
+  c4-diagrams:
+    steps:
+      - plantuml render           # C4 diagrams → docs branch
+```
+
+**CI pipeline:**
+1. ✅ `ruff check` — linting Python кода
+2. ✅ `pytest tests/ -v` — 147 unit tests + FPR gate
+3. ✅ **Adversarial benchmark** — 900+ examples regression
+4. ✅ **C4 diagrams** — render & publish to `docs` branch
 
 ### Требования
 
@@ -312,8 +341,9 @@ jobs:
 
 **CI pipeline:**
 1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 147 unit tests
-3. ✅ **FPR gate** — проверка FPR ≤ 2% на 500+ нормальных промптах (fails если > 2%)
+2. ✅ `pytest tests/ -v` — 147 unit tests + FPR gate
+3. ✅ **Adversarial benchmark** — 900+ examples regression
+4. ✅ **C4 diagrams** — render & publish to `docs` branch
 
 ### Эндпоинты
 
@@ -358,8 +388,8 @@ pytest tests/ -v
 | `test_hold_out_*.py` | 6 | Hold-out FPR/Recall with Wilson CI |
 | `test_l2_ru_*.py` | 3 | L2-RU (ArsGuard) recall/FPR in-repo verified |
 | `test_l3_trigger_analysis.py` | 3 | L3 trigger behavior on obfuscated attacks |
-| `test_l3_pii_redaction.py` | 16 | L3 PII redaction (152-FZ/GDPR) |
-| `test_l3_injection_resistance.py` | 6 | L3 prompt guard rails |
+| `test_l3_pii_redaction.py` | 15 | L3 PII redaction (152-FZ/GDPR) |
+| `test_l3_injection_resistance.py` | 7 | L3 prompt guard rails |
 | `test_normalization.py` | 19 | Normalization pipeline (ROT13/base64/hex/leet) |
 | `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
