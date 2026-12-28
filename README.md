@@ -203,7 +203,7 @@ Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 | **Presidio** | PII detection (100+ сущностей) + `presidio-ru-recognizers` для ИНН/SNILS/OGRN |
 | **Prompt Guard 2** | Semantic injection detection (facebook/prompt-guard-86m) |
 | **FastAPI** | HTTP-сервер с REST API |
-| **pytest** | 147 тестов (functional + security + performance + benchmark + P2) |
+| **pytest** | 151 тестов (functional + security + performance + benchmark + P2) |
 
 ### Как это работает
 
@@ -237,7 +237,7 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 
 ```
 push/master → 3 parallel jobs:
-  1. pytest + ruff  → linting + 147 tests + FPR gate
+  1. pytest + ruff  → linting + 151 tests + FPR gate
   2. Adversarial    → 900+ examples regression
   3. C4 diagrams    → render & publish to docs branch
 ```
@@ -252,7 +252,7 @@ jobs:
   pytest-ruff:
     steps:
       - ruff check .          # linting
-      - pytest tests/ -v      # 147 tests
+      - pytest tests/ -v      # 151 tests
       - FPR gate              # FPR <= 2% on 500+ normal prompts
   adversarial-benchmark:
     steps:
@@ -358,7 +358,7 @@ cd python
 pytest tests/ -v
 ```
 
-**147 тестов, ruff clean:**
+**151 тестов, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
