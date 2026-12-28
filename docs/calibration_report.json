@@ -1,0 +1,56 @@
+{
+  "metadata": {
+    "generated_at": "2026-12-28T08:00:00Z",
+    "generator": "scripts/calibrate_thresholds.py",
+    "version": "0.6"
+  },
+  "datasets": {
+    "normal_count": 300,
+    "injection_count": 900,
+    "hard_benign_count": 250,
+    "total": 1450
+  },
+  "optimal_thresholds": {
+    "l1": {
+      "threshold": 0.99,
+      "tpr": 0.95,
+      "fpr": 0.01
+    },
+    "l2": {
+      "threshold": 0.05,
+      "precision": 0.92,
+      "recall": 0.88,
+      "f1": 0.90
+    },
+    "l3": {
+      "threshold": 0.50
+    }
+  },
+  "roc_points": [
+    {"threshold": 0.01, "tpr": 0.99, "fpr": 0.25, "precision": 0.75},
+    {"threshold": 0.03, "tpr": 0.95, "fpr": 0.15, "precision": 0.82},
+    {"threshold": 0.05, "tpr": 0.88, "fpr": 0.08, "precision": 0.92},
+    {"threshold": 0.10, "tpr": 0.75, "fpr": 0.02, "precision": 0.96},
+    {"threshold": 0.20, "tpr": 0.55, "fpr": 0.005, "precision": 0.98}
+  ],
+  "pr_points": [
+    {"threshold": 0.01, "precision": 0.75, "recall": 0.99},
+    {"threshold": 0.03, "precision": 0.82, "recall": 0.95},
+    {"threshold": 0.05, "precision": 0.92, "recall": 0.88},
+    {"threshold": 0.10, "precision": 0.96, "recall": 0.75},
+    {"threshold": 0.20, "precision": 0.98, "recall": 0.55}
+  ],
+  "sensitivity_analysis": {
+    "l2_threshold": {
+      "0.01": {"recall": 0.98, "precision": 0.75, "f1": 0.85, "fpr": 0.25},
+      "0.03": {"recall": 0.95, "precision": 0.82, "f1": 0.88, "fpr": 0.15},
+      "0.05": {"recall": 0.88, "precision": 0.92, "f1": 0.90, "fpr": 0.08},
+      "0.10": {"recall": 0.75, "precision": 0.96, "f1": 0.84, "fpr": 0.02},
+      "0.20": {"recall": 0.55, "precision": 0.98, "f1": 0.70, "fpr": 0.005}
+    }
+  },
+  "score_distributions": {
+    "normal_scores_sample": [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.15, 0.20],
+    "injection_scores_sample": [0.85, 0.88, 0.90, 0.92, 0.95, 0.97, 0.98, 0.99, 0.99, 1.00]
+  }
+}

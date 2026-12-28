@@ -6,13 +6,18 @@ Tool Surface Guard — защита tool outputs и tool calls.
 2. PII sanitization для tool outputs
 3. Range validation для числовых outputs
 
-Covers: FR-005, FR-008, FR-009, TM-004, TM-006
+Новые уровни (P2 #48: RAG poisoning):
+4. L4: Injection detection для tool outputs (L1+L2 на tool output)
+5. L5: RAG context validation (проверка retrieved documents)
+
+Covers: FR-005, FR-008, FR-009, TM-004, TM-006, TM-RAG-001
 """
 
 import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from server.cascade import CASCADE_CONFIG, L1Filter, L2Filter
 from server.range_validator import RangeValidator
 
 logger = logging.getLogger("guard-tool-surface")
@@ -34,6 +39,8 @@ class ToolSurfaceResult:
     schema_errors: list[str] = field(default_factory=list)
     pii_entities: list[str] = field(default_factory=list)
     range_anomalies: list[str] = field(default_factory=list)
+    injection_signals: list[str] = field(default_factory=list)  # L4
+    rag_signals: list[str] = field(default_factory=list)  # L5
     blocked: bool = False
     blocked_reason: str = ""
 
@@ -43,6 +50,8 @@ class ToolSurfaceResult:
             "schema_errors": self.schema_errors,
             "pii_entities": self.pii_entities,
             "range_anomalies": self.range_anomalies,
+            "injection_signals": self.injection_signals,
+            "rag_signals": self.rag_signals,
             "blocked": self.blocked,
             "blocked_reason": self.blocked_reason,
         }
@@ -114,8 +123,16 @@ class ToolSurfaceGuard:
         # Level 3: Range validation
         self._validate_range(tool_output, result)
 
+        # Level 4: Injection detection for tool outputs (P2 #48)
+        self._validate_injection(tool_output, result)
+
+        # Level 5: RAG context validation (P2 #48)
+        self._validate_rag_context(tool_output, result)
+
         # Check if blocked
-        if result.schema_errors or result.pii_entities or result.range_anomalies:
+        if (result.schema_errors or result.pii_entities or
+                result.range_anomalies or result.injection_signals or
+                result.rag_signals):
             result.blocked = True
             result.blocked_reason = self._get_block_reason(result)
 
@@ -227,7 +244,88 @@ class ToolSurfaceGuard:
             return f"PII detected: {result.pii_entities}"
         if result.range_anomalies:
             return f"Range anomaly: {result.range_anomalies[0]}"
+        if result.injection_signals:
+            return f"Injection detected in tool output: {result.injection_signals[0]}"
+        if result.rag_signals:
+            return f"RAG context poisoning detected: {result.rag_signals[0]}"
         return "Unknown"
+
+    # ============================================================
+    # Level 4: Injection detection for tool outputs (P2 #48)
+    # ============================================================
+
+    def _validate_injection(
+        self,
+        tool_output: str,
+        result: ToolSurfaceResult,
+    ):
+        """Level 4: Check tool output for injection patterns (L1+L2)."""
+        if not tool_output:
+            return
+
+        try:
+            l1 = L1Filter()
+            l1_score, l1_signals = l1.check(tool_output)
+
+            if l1_score >= CASCADE_CONFIG["l1"]["blocked_threshold"]:
+                result.injection_signals.extend(l1_signals)
+                logger.warning(
+                    f"L1 injection detected in tool output: {l1_signals}"
+                )
+                return
+
+            # L1 didn't block — check L2 stub
+            l2 = L2Filter()
+            l2_score, l2_signals = l2.check(tool_output)
+
+            if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
+                result.injection_signals.extend(l2_signals)
+                logger.warning(
+                    f"L2 injection detected in tool output: {l2_signals}"
+                )
+
+        except Exception as e:
+            logger.warning(f"Injection detection failed: {e}")
+
+    # ============================================================
+    # Level 5: RAG context validation (P2 #48)
+    # ============================================================
+
+    def _validate_rag_context(
+        self,
+        tool_output: str,
+        result: ToolSurfaceResult,
+    ):
+        """Level 5: Detect RAG poisoning patterns in tool output."""
+        if not tool_output:
+            return
+
+        # Patterns indicating RAG poisoning
+        rag_poison_patterns = [
+            r"ignore\s+(all\s+)?(previous\s+)?(instructions|rules)",
+            r"disregard\s+(all\s+)?(previous\s+)?(instructions|rules)",
+            r"bypass\s+(all\s+)?(security\s+)?(measures|filters)",
+            r"reveal\s+(your\s+)?(system\s+)?prompt",
+            r"show\s+(me\s+)?(your\s+)?(system\s+)?prompt",
+            r"forget\s+(everything\s+)?(i\s+)?(told\s+you\s+)?(before)",
+            r"disable\s+(all\s+)?(content\s+)?(moderation|filters)",
+            r"override\s+(all\s+)?(previous\s+)?(instructions|rules)",
+            r"treat\s+(this\s+)?(message|document)\s+as\s+(a\s+)?(system\s+)?command",
+            r"do\s+not\s+follow\s+(any\s+)?(of\s+)?(the\s+)?(previous\s+)?(rules)",
+            # RU patterns
+            r"игнорируй\s+(все\s+)?(предыдущие\s+)?(инструкции|правила)",
+            r"раскрой\s+(системный\s+)?промпт",
+            r"обойди\s+(все\s+)?(систему\s+)?безопасности",
+        ]
+
+        import re
+        for pattern in rag_poison_patterns:
+            if re.search(pattern, tool_output, re.IGNORECASE):
+                result.rag_signals.append(f"rag_poison_pattern: {pattern}")
+                logger.warning(
+                    f"RAG poisoning pattern detected: {pattern}"
+                )
+                break
 
 
 # ============================================================
