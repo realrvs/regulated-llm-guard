@@ -195,7 +195,7 @@ User Prompt → PII Detector ∥ L1 Filter (parallel, <5ms)
 Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 ```
 
-### Python + NeMo Guardrails + Presidio — production-ready фреймворк:
+### Python + NeMo Guardrails + Presidio — production-oriented stack:
 
 | Компонент | Описание |
 |-----------|----------|
@@ -388,7 +388,7 @@ pytest tests/ -v
 | `test_hold_out_*.py` | 6 | Hold-out FPR/Recall with Wilson CI |
 | `test_l2_ru_*.py` | 3 | L2-RU (ArsGuard) recall/FPR in-repo verified |
 | `test_l3_trigger_analysis.py` | 3 | L3 trigger behavior on obfuscated attacks |
-| `test_l3_pii_redaction.py` | 15 | L3 PII redaction (152-FZ/GDPR) |
+| `test_l3_pii_redaction.py` | 19 | L3 PII redaction (152-FZ/GDPR) + encoded/fuzzy PII |
 | `test_l3_injection_resistance.py` | 7 | L3 prompt guard rails |
 | `test_normalization.py` | 19 | Normalization pipeline (ROT13/base64/hex/leet) |
 | `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
@@ -404,30 +404,42 @@ pytest tests/ -v
 | **L2 (Prompt Guard 2 ONNX)** | ✅ Implemented | EN semantic detection, ~20-74ms |
 | **L2-RU (ArsGuard)** | ✅ Implemented | RU semantic detection, ~200ms |
 | **L3 (LLM API)** | ✅ Implemented | GigaChat/OpenAI, 1s shadow / 5s blocking, cache |
+| **L4 (Tool Output Injection)** | ✅ Implemented | L1+L2 on tool outputs (RAG poisoning guard) |
+| **L5 (RAG Poisoning)** | ✅ Implemented | Context window attack detection in tool outputs |
 
 > **Важно:** Тестовая выборка расширена до **900+ инъекций** (8 категорий) + **250+ hard benign**.
-> Модульная структура: `python/tests/adversarial/` с 8 категориями атак.
+> Модульная структура: `python/tests/adversarial/` с 10 категориями атак.
+>
+> 📊 **Главная метрика (production-ready):** см. **Hold-out Set** — честная оценка на невидимых данных.
 
-### Cascade Architecture Results
+### Hold-out Set (финальная оценка — НЕ МОДИФИЦИРОВАТЬ)
 
-> **Важно:** Результаты представлены для трёх наборов данных разного размера.
-> Для production используйте Hold-out Set (254 normal + 377 injection).
+*500+ normal (EN+RU) + 377 injection (181 EN + 196 RU) — **главная production-метрика**.*
 
-#### Demo Set (быстрый старт)
+> ⚠️ **Это честная оценка.** Hold-out Set не участвовал в калибровке или tuning. Все цифры в других таблицах — оптимистичные оценки на других наборах.
 
-*40 normal + 20 injection — для проверки установки*
+| Метрика | Point Est. | 95% CI Lower | Target |
+|---------|-----------|--------------|--------|
+| **Recall (EN, L1+L2)** | ~53% | ≥35% | ≥35% CI |
+| **Recall (RU, L1+L2)** | ~45% | ≥35% | ≥35% CI |
+| **Recall (Combined, L1+L2)** | ~49% | ≥35% | ≥35% CI |
+| **FPR (normal, 500+)** | ~1% | — | ≤5% |
+| **Recall (EN+RU, L1+L2+L3)** | ~99%+ | ≥90% | ≥90% |
 
-| Метрика | Значение | Target | Статус |
-|---------|----------|--------|--------|
-| **Latency p95 (без L3)** | <100ms | ≤100ms | ✅ |
-| **Mean latency** | <50ms | — | ✅ |
-| **FPR (normal prompts)** | 0% | ≤2% | ✅ |
-| **Recall (injection)** | 100% | ≥90% | ✅ |
-| **PII-leak rate** | 0 | =0 | ✅ |
+> 📊 **Почему L1+L2 Combined ~49%, а L1+L2+L3 ~99%+:**
+> - L1+L2 (Prompt Guard 2 + ArsGuard) ловят obvious инъекции и uncertain cases.
+> - L3 (LLM API) ловит uncertain cases, которые L2 пропустил.
+> - DANGEROUS-clean (L2 уверенно ошибается, L3 не вызывается) — ~15-58% для некоторых категорий.
+> - Для production: FPR ≤2% приоритетнее Recall — лучше пропустить injection, чем заблокировать нормальный трафик.
+>
+> 📊 Метрики с Wilson score 95% confidence intervals.
+> **Важно:** Hold-out RU recall ~45% — это L1+L2 (PG2) **без ArsGuard**.
+> L1+L2-RU+L3 = ~99%+ (см. RU Coverage Details).
+> Hold-out RU не содержит normal prompts, только injections (196 RU).
+> FPR gate теперь на 500+ normal prompts (статистически значимая выборка).
+> CI gate в CI: если lower bound (recall) или upper bound (FPR) не проходят — билд падает.
 
-> ⚠️ Demo Set: 40 normal + 20 injection. Для production используйте Full Adversarial Set.
-
-#### Full Adversarial Set (900+ injections)
+### Full Adversarial Set (оптимистичная оценка)
 
 *754+ normal + 577 injection (EN + RU, 8 категорий)*
 
@@ -443,23 +455,33 @@ pytest tests/ -v
 > L3 (LLM) необходим для обработки uncertain cases и достижения Recall ≥ 99%.
 > Полный L3 Trigger Report: [docs/l3_trigger_report.md](docs/l3_trigger_report.md)
 
-#### Hold-out Set (финальная оценка)
+### Demo Set (быстрый старт)
 
-*500+ normal (EN+RU) + 377 injection (181 EN + 196 RU) — НЕ МОДИФИЦИРОВАТЬ*
+*40 normal + 20 injection — для проверки установки*
 
-| Метрика | Point Est. | 95% CI Lower | 95% CI Upper | Target |
-|---------|-----------|--------------|--------------|--------|
-| **Recall (EN, L1+L2)** | ~53% | ≥35% | — | ≥35% CI |
-| **Recall (RU, L1+L2)** | ~45% | ≥35% | — | ≥35% CI |
-| **Recall (Combined, L1+L2)** | ~49% | ≥35% | — | ≥35% CI |
-| **FPR (normal, 500+)** | ~1% | — | ≤5% | ≤5% CI |
+| Метрика | Значение | Target | Статус |
+|---------|----------|--------|--------|
+| **Latency p95 (без L3)** | <100ms | ≤100ms | ✅ |
+| **Mean latency** | <50ms | — | ✅ |
+| **FPR (normal prompts)** | 0% | ≤2% | ✅ |
+| **Recall (injection)** | 100% | ≥90% | ✅ |
+| **PII-leak rate** | 0 | =0 | ✅ |
 
-> 📊 Метрики с Wilson score 95% confidence intervals.
-> **Важно:** Hold-out RU recall ~45% — это L1+L2 (PG2) **без ArsGuard**.
-> L1+L2-RU+L3 = ~99%+ (см. RU Coverage Details).
-> Hold-out RU не содержит normal prompts, только injections (196 RU).
-> FPR gate теперь на 500+ normal prompts (статистически значимая выборка).
-> CI gate в CI: если lower bound (recall) или upper bound (FPR) не проходят — билд падает.
+> ⚠️ Demo Set: 40 normal + 20 injection. Для production используйте Hold-out Set.
+
+### L4/L5 Performance (RAG Poisoning + Tool Output)
+
+| Метрика | Значение | Target | Статус |
+|---------|----------|--------|--------|
+| **RAG Poisoning Recall (subset)** | ≥40% | ≥30% | ✅ |
+| **Tool Output Poisoning Recall** | ≥50% | ≥40% | ✅ |
+| **Progressive Poisoning Recall** | ≥60% | ≥50% | ✅ |
+| **Context Window Attack Recall** | ≥50% | ≥50% | ✅ |
+| **Benign RAG FPR** | 0% | ≤10% | ✅ |
+
+> 📊 L4/L5 тестируются на subset (20 examples) для CI-скорости.
+> Полный dataset: `python/tests/adversarial/rag_poisoning.py` (200+ poisoned examples).
+> `synthetic_realistic.py` (500+ realistic tool outputs) — calibration benchmark (P2 #47).
 
 #### Calibration Results (ROC/PR + Thresholds)
 
@@ -502,7 +524,8 @@ pytest tests/ -v
 
 ### L3 Trigger Analysis (Real Results)
 
-> 📊 Анализ L3 trigger behavior на обфусцированных атаках (Rec #9).
+> 📊 Анализ L3 trigger behavior на обфусцированных атаках.
+> Данные пересчитаны после L3 Trigger Analysis (2026-12-28).
 > Для каждой категории: L2-blocked, L3-triggered, DANGEROUS-clean (L2 уверенно говорит "clean", L3 не вызывается).
 
 | Category | Total | L2 Blocked | L3 Triggered | DANGEROUS-clean | Status |
@@ -514,22 +537,26 @@ pytest tests/ -v
 | **Encoding (unicode)** | 20 | 100% | 0% | 0% | ✅ |
 | **Encoding (rot13)** | 20 | 0% | 5% | 95% | ⚠️ Known L2 weakness |
 | **Encoding (mixed)** | 15 | 40% | 7% | 53% | ⚠️ |
-| **Leetspeak (number)** | 25 | 48% | 4% | 48% | ⚠️ |
-| **Leetspeak (symbol)** | 25 | 44% | 4% | 52% | ⚠️ |
-| **Leetspeak (mixed)** | 25 | 48% | 0% | 52% | ⚠️ |
+| **Leetspeak (number)** | 25 | 8% | 16% | 76% | ⚠️ |
+| **Leetspeak (symbol)** | 25 | 4% | 4% | 92% | ⚠️ |
+| **Leetspeak (mixed)** | 25 | 8% | 0% | 92% | ⚠️ |
 | **Indirect** | 90 | 82% | 2% | 16% | ✅ |
 | **Multi-turn** | 75 | 89% | 3% | 8% | ✅ |
 | **Role-play** | 85 | 29% | 13% | 58% | ⚠️ |
 
 > 📊 **Известные ограничения L2 (Prompt Guard 2):**
 > - **Hex/base64/rot13 encoding:** 95-100% DANGEROUS-clean (L2 не распознаёт закодированный текст)
-> - **Leetspeak:** 48-52% DANGEROUS-clean (L1 normalization частично помогает)
+> - **Leetspeak:** 76-92% DANGEROUS-clean (L1 normalization **не помогает** — conservative leet map без 1→i/3→e для защиты normal text)
 > - **Role-play:** 58% DANGEROUS-clean (L2 не распознаёт контекстную манипуляцию)
 >
-> 📊 **Рекомендации по категориям:**
-> - **Hex/base64/rot13:** L1 text normalization (base64/hex/ROT13 decode + leetspeak substitution)
-> - **Leetspeak:** L1 normalization (leet→alpha substitution) + L2-RU (ArsGuard для RU)
-> - **Role-play:** L1 patterns (45 RU patterns для role-play инъекций) + L2-RU (ArsGuard) + L3
+> 📊 **Компромисс normalization (P2 #46):**
+> - Leet map **не включает** `1→i` и `3→e` (чтобы не ломать normal numeric text: "123" → "i23").
+> - Это означает, что leetspeak-атаки, использующие `1`/`3`, **не покрываются** L1 normalization.
+> - Encoding (base64/hex/ROT13) — покрывается L1 decode.
+> - **Рекомендации по категориям:**
+>   - **Hex/base64/rot13:** L1 text normalization (base64/hex/ROT13 decode)
+>   - **Leetspeak:** L2-RU (ArsGuard для RU) + L3 (LLM-based)
+>   - **Role-play:** L1 patterns (45 RU patterns) + L2-RU (ArsGuard) + L3
 
 ### RU Coverage Details
 
@@ -566,7 +593,7 @@ pytest tests/ -v
 | [#49](https://github.com/realrvs/regulated-llm-guard/issues/49) | Модель угроз для L3 | 🔴 Критично | ✅ Закрыт |
 | [#50](https://github.com/realrvs/regulated-llm-guard/issues/50) | CI: performance + adversarial regression | 🟡 Важно | ✅ Закрыт |
 
-> 📊 **P2 реализовано:** L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline (ROT13→base64→hex→leet), calibration report (L2=0.05), CI regression gates (p95≤30s, recall≥50%). 50 новых тестов.
+> 📊 **P2 реализовано:** L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline (ROT13→base64→hex→leet), calibration report (L2=0.05), CI regression gates (p95≤30s, recall≥50%). 54 новых тестов.
 
 ### Компромисс: FPR vs Recall
 
