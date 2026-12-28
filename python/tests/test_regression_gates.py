@@ -36,7 +36,7 @@ def _load_baseline(filename: str) -> dict:
         with open(baseline_path, "w") as f:
             json.dump(default, f)
         return default
-    with open(baseline_path, "r") as f:
+    with open(baseline_path) as f:
         return json.load(f)
 
 

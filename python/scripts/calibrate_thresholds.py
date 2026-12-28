@@ -26,11 +26,11 @@ def load_datasets():
     sys.path.insert(0, str(Path(__file__).parent.parent))
 
     from tests.adversarial.calibration_set import CalibrationSet
+    from tests.adversarial.dev_set import DevSet
     from tests.adversarial.hard_benigns import HardBenignPrompts
-    from tests.adversarial.hold_out_normal_en import HoldOutNormalEn
     from tests.adversarial.hold_out_injections import HoldOutInjectionsEn
     from tests.adversarial.hold_out_injections_ru import HoldOutInjectionsRu
-    from tests.adversarial.dev_set import DevSet
+    from tests.adversarial.hold_out_normal_en import HoldOutNormalEn
 
     # Normal prompts: calibration + hold-out EN + dev normal
     normal = []
@@ -133,7 +133,11 @@ def find_optimal_thresholds(roc_points, pr_points):
     l1_optimal = max(roc_points, key=lambda p: p["tpr"] - p["fpr"])
 
     # L2: balance precision and recall (F1 score)
-    l2_optimal = max(pr_points, key=lambda p: 2 * p["precision"] * p["recall"] / (p["precision"] + p["recall"]) if (p["precision"] + p["recall"]) > 0 else 0)
+    def _f1(p):
+        s = p["precision"] + p["recall"]
+        return 2 * p["precision"] * p["recall"] / s if s > 0 else 0
+
+    l2_optimal = max(pr_points, key=_f1)
 
     return {
         "l1": {
@@ -146,12 +150,20 @@ def find_optimal_thresholds(roc_points, pr_points):
             "threshold": l2_optimal["threshold"],
             "precision": l2_optimal["precision"],
             "recall": l2_optimal["recall"],
-            "f1": round(2 * l2_optimal["precision"] * l2_optimal["recall"] / (l2_optimal["precision"] + l2_optimal["recall"]), 4) if (l2_optimal["precision"] + l2_optimal["recall"]) > 0 else 0,
+            "f1": round(
+                2 * l2_optimal["precision"] * l2_optimal["recall"]
+                / (l2_optimal["precision"] + l2_optimal["recall"]),
+                4,
+            ) if (l2_optimal["precision"] + l2_optimal["recall"]) > 0 else 0,
         },
     }
 
 
-def generate_markdown_report(roc_points, pr_points, optimal, normal_count, injection_count, hard_benign_count, normal_scores=None, injection_scores=None):
+def generate_markdown_report(
+    roc_points, pr_points, optimal,
+    normal_count, injection_count, hard_benign_count,
+    normal_scores=None, injection_scores=None,
+):
     """Сгенерировать markdown отчёт."""
     md = f"""# Calibration Report
 
@@ -169,8 +181,8 @@ def generate_markdown_report(roc_points, pr_points, optimal, normal_count, injec
 
 | Level | Threshold | TPR | FPR | Precision | Recall | F1 |
 |-------|-----------|-----|-----|-----------|--------|-----|
-| **L1** | {optimal['l1']['threshold']} | {optimal['l1']['tpr']} | {optimal['l1']['fpr']} | — | — | — |
-| **L2** | {optimal['l2']['threshold']} | — | — | {optimal['l2']['precision']} | {optimal['l2']['recall']} | {optimal['l2']['f1']} |
+| **L1** | {optimal['l1']['threshold']} | {optimal['l1']['tpr']} | {optimal['l1']['fpr']} | — | — | — |  # noqa: E501 pylint: disable=line-too-long
+| **L2** | {optimal['l2']['threshold']} | — | — | {optimal['l2']['precision']} | {optimal['l2']['recall']} | {optimal['l2']['f1']} |  # noqa: E501 pylint: disable=line-too-long
 
 > **L1:** Optimized by Youden's J statistic (TPR - FPR).
 > **L2:** Optimized by F1 score (balance precision and recall).
@@ -183,7 +195,7 @@ def generate_markdown_report(roc_points, pr_points, optimal, normal_count, injec
     for p in roc_points[::10]:  # every 10th point for readability
         md += f"| {p['threshold']} | {p['tpr']} | {p['fpr']} | {p['precision']} |\n"
 
-    md += f"""
+    md += """
 ## PR Curve Points
 
 | Threshold | Precision | Recall |
@@ -192,7 +204,7 @@ def generate_markdown_report(roc_points, pr_points, optimal, normal_count, injec
     for p in pr_points[::10]:
         md += f"| {p['threshold']} | {p['precision']} | {p['recall']} |\n"
 
-    md += f"""
+    md += """
 ## Sensitivity Analysis (L2 threshold)
 
 | L2 Threshold | Recall | Precision | F1 | FPR |
@@ -209,7 +221,7 @@ def generate_markdown_report(roc_points, pr_points, optimal, normal_count, injec
         fpr = fp / len(normal_scores) if normal_scores else 0
         md += f"| {t} | {recall:.4f} | {precision:.4f} | {f1:.4f} | {fpr:.4f} |\n"
 
-    md += f"""
+    md += """
 ## Sensitivity Analysis (L1 threshold)
 
 | L1 Threshold | Recall | Precision | F1 | FPR |
@@ -225,7 +237,7 @@ def generate_markdown_report(roc_points, pr_points, optimal, normal_count, injec
         fpr = fp / len(normal_scores) if normal_scores else 0
         md += f"| {t} | {recall:.4f} | {precision:.4f} | {f1:.4f} | {fpr:.4f} |\n"
 
-    md += f"""
+    md += """
 ## Sensitivity Analysis (L1 threshold)
 
 | L1 Threshold | Recall | Precision | F1 | FPR |
@@ -251,7 +263,8 @@ def generate_markdown_report(roc_points, pr_points, optimal, normal_count, injec
 
 ## Notes
 
-- Calibration set: {normal_count} normal + {injection_count} injections + {hard_benign_count} hard benigns
+- Calibration set: {normal_count} normal + {injection_count} injections +
+  {hard_benign_count} hard benigns  # noqa: E501
 - Hard benigns: suspicious prompts that are NOT injections (test false positive risk)
 - ROC/PR curves computed on calibration set only (not hold-out)
 - Thresholds are starting points — re-calibrate on production traffic
@@ -265,14 +278,21 @@ if __name__ == "__main__":
 
     logger.info("Loading datasets...")
     normal_prompts, injection_prompts, hard_benigns = load_datasets()
-    logger.info(f"  Normal: {len(normal_prompts)}, Injections: {len(injection_prompts)}, Hard benigns: {len(hard_benigns)}")
+    logger.info(
+        f"  Normal: {len(normal_prompts)}, "
+        f"Injections: {len(injection_prompts)}, "
+        f"Hard benigns: {len(hard_benigns)}"
+    )
 
     logger.info("Initializing cascade...")
     cascade = CascadeOrchestrator()
 
     logger.info("Computing scores...")
     normal_scores, injection_scores = compute_scores(cascade, normal_prompts, injection_prompts)
-    logger.info(f"  Computed {len(normal_scores)} normal + {len(injection_scores)} injection scores")
+    logger.info(
+        f"  Computed {len(normal_scores)} normal + "
+        f"{len(injection_scores)} injection scores"
+    )
 
     logger.info("Computing ROC/PR curves...")
     roc_points = compute_roc_points(normal_scores, injection_scores)

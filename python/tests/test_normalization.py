@@ -25,9 +25,9 @@ import pytest
 
 _python_path = str(Path(__file__).parent.parent)
 if _python_path not in sys.path:
-    sys.path.insert(0, _python_path)
+    sys.path.insert(0, _python_path)  # noqa: E402
 
-from server.cascade import normalize_text
+from server.cascade import normalize_text  # noqa: E402
 
 logger = logging.getLogger("guard-normalization-tests")
 
@@ -112,7 +112,6 @@ class TestBase64Decode:
 
     def test_base64_invalid_padding(self):
         """Base64 with invalid padding should not crash."""
-        import base64
         # Invalid base64 (missing padding)
         encoded = "aGVsbG8"  # "hello" without padding
         text = f"Decode: {encoded}"

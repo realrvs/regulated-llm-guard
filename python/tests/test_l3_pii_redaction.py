@@ -22,9 +22,9 @@ import pytest
 
 _python_path = str(Path(__file__).parent.parent)
 if _python_path not in sys.path:
-    sys.path.insert(0, _python_path)
+    sys.path.insert(0, _python_path)  # noqa: E402
 
-from server.l3_pii_redactor import (
+from server.l3_pii_redactor import (  # noqa: E402
     L3PiiRedactor,
     redact_pii_before_l3,
 )

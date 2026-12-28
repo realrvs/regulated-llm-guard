@@ -19,10 +19,10 @@ import pytest
 
 _python_path = str(Path(__file__).parent.parent)
 if _python_path not in sys.path:
-    sys.path.insert(0, _python_path)
+    sys.path.insert(0, _python_path)  # noqa: E402
 
-from server.tool_surface_guard import ToolSurfaceGuard
-from tests.adversarial.rag_poisoning import RAGPoisoningPrompts
+from server.tool_surface_guard import ToolSurfaceGuard  # noqa: E402
+from tests.adversarial.rag_poisoning import RAGPoisoningPrompts  # noqa: E402
 
 logger = logging.getLogger("guard-rag-poisoning-tests")
 
