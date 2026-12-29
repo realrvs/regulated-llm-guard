@@ -614,23 +614,6 @@ pytest tests/ -v
 >
 > 📊 **Итого новых тестов (P2 + P3):** 70
 
-### Закрытые P3 задачи (milestone [P3 — Security Audit Remediation](https://github.com/realrvs/regulated-llm-guard/milestone/12))
-
-| # | Задача | Приоритет | Статус |
-|---|--------|-----------|--------|
-| [#56](https://github.com/realrvs/regulated-llm-guard/issues/56) | Encoding (hex/base64/rot13) — decode ДО L1 + второй L2-проход | 🔴 Блокер | ✅ Закрыт |
-| [#52](https://github.com/realrvs/regulated-llm-guard/issues/52) | Leetspeak — L1-паттерн (не глобальная нормализация) | 🔴 Блокер | ✅ Закрыт |
-| [#53](https://github.com/realrvs/regulated-llm-guard/issues/53) | L3 PII redaction — assert перед API + fail-closed | 🔴 Блокер | ✅ Закрыт |
-| [#57](https://github.com/realrvs/regulated-llm-guard/issues/57) | SLO blocking mode — p95_blocking_total_ms + CI gate | ⏳ Production | ✅ Закрыт |
-| [#58](https://github.com/realrvs/regulated-llm-guard/issues/58) | Meta-issue: Security Audit Remediation | — | ✅ Закрыт |
-
-> 📊 **P3 реализовано:**
-> - **Encoding decode:** `decode_text()` ДО L1, L1/L2 на декодированном тексте, signal `l1_decode_applied`
-> - **Leetspeak:** 34 L1-паттерна (не глобальная нормализация), Path B: принудительный L3 при leet + L2 clear
-> - **L3 PII leak:** `_check_pii_leak()` перед API, fail-closed (403), `pii_sent_to_l3` в signals
-> - **Blocking SLO:** `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе
-> - 16 новых тестов в `test_p3_security_gates.py`
-
 ### Компромисс: FPR vs Recall
 
 Исследования (PIDS-Bench, OWASP AI Testing Guide) показывают, что **невозможно одновременно получить высокий Recall и низкий FPR** на сложных нормальных примерах. Даже при использовании оракульного порога ни один детектор не достигает FPR ≤ 0.10 при сохранении Recall ≥ 0.50 на hard-benign текстах.
