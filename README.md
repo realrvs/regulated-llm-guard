@@ -579,9 +579,8 @@ pytest tests/ -v
 5. ~~**Провести калибровку порогов**~~ ✅ `calibrate_thresholds.py` + ROC/PR curves + sensitivity analysis
 6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
 7. ~~**P3 Security Audit Remediation**~~ ✅ Encoding decode, leetspeak L1 patterns, L3 PII leak assert, blocking SLO
-7. **Независимый security audit:** перед deployment в production
-8. **Monitor L3 trigger rates:** отслеживать DANGEROUS-clean rate для новых категорий атак
-9. **Production calibration:** калибровка на production трафике (не adversarial set)
+8. ~~**P4 Production Readiness**~~ ⏳ Production calibration, Grafana monitoring, license compliance
+9. **Независимый security audit:** перед deployment в production
 
 ### Закрытые P2 задачи (milestone [P2 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/11))
 
@@ -613,6 +612,22 @@ pytest tests/ -v
 > - 16 новых тестов в `test_p3_security_gates.py`
 >
 > 📊 **Итого новых тестов (P2 + P3):** 70
+
+### Закрытые P4 задачи (milestone [P4 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/13))
+
+| # | Задача | Приоритет | Статус |
+|---|--------|-----------|--------|
+| [#59](https://github.com/realrvs/regulated-llm-guard/issues/59) | Production calibration — 2 недели shadow mode сбора трафика | ⏳ Production | ⏳ Backlog |
+| [#60](https://github.com/realrvs/regulated-llm-guard/issues/60) | Grafana мониторинг DANGEROUS-clean rate по категориям | ⏳ Production | ⏳ Backlog |
+| [#61](https://github.com/realrvs/regulated-llm-guard/issues/61) | Юридическая проверка лицензий L2/L3 для regulated-домена | ⏳ Legal | ⏳ Backlog |
+| [#62](https://github.com/realrvs/regulated-llm-guard/issues/62) | Meta-issue: P4 Production Readiness | — | ⏳ Backlog |
+
+> 📊 **P4 порядок:**
+> 1. Production calibration (после P3 #1-#4, 2 недели shadow mode)
+> 2. Grafana мониторинг (после #1, alerting на encoding/leetspeak >10%)
+> 3. License compliance (параллельно, юридическое заключение)
+>
+> ⚠️ **Без P4 production не будет:** калибровка на adversarial set не отражает реальный FPR, нет мониторинга DANGEROUS-clean rate, license compliance не проверена.
 
 ### Компромисс: FPR vs Recall
 
