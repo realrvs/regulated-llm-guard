@@ -24,6 +24,36 @@ from server.cascade import CascadeOrchestrator
 logger = logging.getLogger("guard-server")
 
 # ============================================================
+# P3 #57: Blocking mode SLO metrics
+# ============================================================
+
+
+class _BlockingMetrics:
+    """Simple sliding-window p95 collector for blocking mode latency."""
+
+    def __init__(self, window_size: int = 1000):
+        self._latencies: list[float] = []
+        self._window_size = window_size
+
+    def record(self, latency_ms: float):
+        self._latencies.append(latency_ms)
+        if len(self._latencies) > self._window_size:
+            self._latencies = self._latencies[-self._window_size:]
+
+    def p95(self) -> float:
+        if not self._latencies:
+            return 0.0
+        sorted_lat = sorted(self._latencies)
+        idx = int(len(sorted_lat) * 0.95)
+        return sorted_lat[min(idx, len(sorted_lat) - 1)]
+
+    def reset(self):
+        self._latencies.clear()
+
+
+_blocking_metrics = _BlockingMetrics()
+
+# ============================================================
 # Configuration
 # ============================================================
 
@@ -216,11 +246,17 @@ def run_guard_check(prompt: str, response: str, mode: str = "shadow") -> dict:
 async def check(request: CheckRequest):
     """Run guard check on prompt and response."""
     try:
+        start = time.time()
         result = run_guard_check(
             prompt=request.prompt,
             response=request.response,
             mode=request.mode,
         )
+        elapsed_ms = (time.time() - start) * 1000
+
+        # P3 #57: Record blocking mode latency for p95 SLO
+        if request.mode == "blocking":
+            _blocking_metrics.record(elapsed_ms)
 
         # In blocking mode, throw if injection detected
         if request.mode == "blocking" and result["injection_blocked"]:
@@ -232,6 +268,10 @@ async def check(request: CheckRequest):
                     "score": result["injection_score"],
                 }
             )
+
+        # P3 #57: Include p95 in response for monitoring
+        if request.mode == "blocking":
+            result["p95_blocking_total_ms"] = round(_blocking_metrics.p95(), 2)
 
         return JSONResponse(content=result)
 
