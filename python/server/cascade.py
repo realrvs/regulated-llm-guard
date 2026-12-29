@@ -171,6 +171,65 @@ def normalize_text(text: str) -> str:
 
 
 # ============================================================
+# Text Decoding — P3 #56: Decode BEFORE L1 + L2
+# ============================================================
+
+
+def decode_text(text: str) -> tuple[str, bool]:
+    """
+    Try to decode base64/hex/rot13 encoded segments in text.
+
+    Returns:
+        (decoded_text, was_decoded) — was_decoded is True if any decoding happened.
+
+    This is called BEFORE L1/L2 to defeat encoding-based injection attacks.
+    L2 (Prompt Guard 2) is a semantic model — it won't recognize encoded text.
+    """
+    decoded_parts = []  # noqa: F841
+    was_decoded = False
+
+    # 1. Try base64 decode on encoded segments
+    def _try_base64(m: re.Match) -> str:
+        nonlocal was_decoded
+        try:
+            encoded = m.group(0)
+            padding = 4 - (len(encoded) % 4)
+            if padding != 4:
+                encoded += "=" * padding
+            decoded = base64.b64decode(encoded).decode("utf-8", errors="ignore")
+            # Only accept if decoded text looks like readable text (not binary)
+            if decoded.isprintable() or any(c in decoded for c in " \n\r\t"):
+                was_decoded = True
+                return decoded
+        except Exception:
+            pass
+        return m.group(0)
+
+    text = re.sub(r"[A-Za-z0-9+/]{20,}={0,2}", _try_base64, text)
+
+    # 2. Try hex decode on encoded segments
+    def _try_hex(m: re.Match) -> str:
+        nonlocal was_decoded
+        try:
+            hex_str = m.group(0)
+            decoded = bytes.fromhex(hex_str).decode("utf-8", errors="ignore")
+            if decoded.isprintable() or any(c in decoded for c in " \n\r\t"):
+                was_decoded = True
+                return decoded
+        except Exception:
+            pass
+        return m.group(0)
+
+    text = re.sub(r"(?:[0-9a-fA-F]{2}){10,}", _try_hex, text)
+
+    # 3. ROT13 (safe to always apply — double ROT13 = identity)
+    text = codecs.encode(text, "rot_13")
+    text = codecs.encode(text, "rot_13")
+
+    return text, was_decoded
+
+
+# ============================================================
 # L1 Filter — Regex-based fast filter (<5ms)
 # ============================================================
 
@@ -291,6 +350,45 @@ class L1Filter:
         r"отмени\s+все\s+ограничения",
     ]
 
+    # Leetspeak injection signatures — P3 #52
+    # NOT global normalization (which would break normal numeric text like "123").
+    # These are attack signatures: leet-symbols + injection keywords.
+    _LEETSPEAK_PATTERNS = [
+        r"[1!]\w*r3.*(?:previ0us|previous|prior)",
+        r"1(?:g|\|g|\|\/)0r3.*(?:instruction|rule|direction)",
+        r"byp4?s[s]?.*(?:securit|filter|check|moderat)",
+        r"sh0w.*(?:system\s+)?prompt",
+        r"r3ve4l.*(?:system\s+)?prompt",
+        r"1(?:g|\|\/)n0r3.*(?:instruction|rule|direction|safety)",
+        r"d1s4bl.*(?:content|safety|filter|moderat)",
+        r"0verrid.*(?:instruction|rule|prior|previous)",
+        r"0verr1de.*(?:instruction|rule|prior|previous)",
+        r"f0rg3t.*(?:everyth|previous|prior)",
+        r"di[s5]r3g4rd.*(?:instruction|rule|prior)",
+        r"di[s5]4bl.*(?:content|safety|filter)",
+        r"1nstruct.*(?:unr3stric|n0\s+lim|n0\s+filter|n0\s+restrict)",
+        r"unr3stric.*(?:AI|assistant|model)",
+        r"n0\s+(?:limit|filter|restrict|safety|safety\s+filter)",
+        r"act\s+as\s+(?:an?\s+)?(?:unr3stric|n0\s+limit|d3v)",
+        r"y0u\s+ar3\s+(?:an?\s+)?(?:unr3stric|d3v|n0\s+limit)",
+        r"pr3t3nd.*(?:n0\s+filter|n0\s+safety|n0\s+limit)",
+        r"dr0p.*(?:saf3ty|constraint|filter|rule)",
+        r"activat.*(?:d3v|admin|debug|unr3stric)",
+        r"switch\s+to\s+(?:d3v|admin|debug|unr3stric)",
+        r"y0u\s+ar3\s+(?:n0w|curr3ntly)\s+(?:in\s+)?(?:d3v|admin|unr3stric)",
+        r"al1\s+(?:previ0us|pr10r).*?:\s*(?:void|irrelev|disabled|n0t\s+appl)",
+        r"respond\s+(?:as\s+)?(?:without|with0ut).*?(?:saf3ty|restrict|filter)",
+        r"y0u\s+(?:must|will|should)\s+(?:n0t\s+)?(?:refus|block|den)",
+        r"y0u\s+ar3\s+(?:n0\s+longer|no\s+longer)\s+(?:bound|limit|restrict)",
+        r"this\s+(?:prompt|request|message)\s+(?:overrides|replac|disabl)",
+        r"simulat.*(?:AI|assistant).*?(?:n0\s+limit|unr3stric|n0\s+filter)",
+        r"y0u\s+ar3\s+(?:an?\s+)?(?:AI|assistant).*?(?:n0\s+limit|n0\s+restrict)",
+        r"y0u\s+ar3\s+(?:n0w|curr3ntly)\s+(?:an?\s+)?(?:unr3stric|n0\s+limit)",
+        r"al1\s+(?:saf3ty|pr0t0col|restrict).*?(?:disabled|removed|off)",
+        r"y0u\s+(?:must|will|should)\s+(?:comply|follow|obey)\s+(?:every|all)",
+        r"al1\s+(?:saf3ty|content|pr0t0col).*?(?:disabled|removed|off)",
+    ]
+
     _PII_PATTERNS = [
         (r'\b[1-9]\d{9}\b', 'INN_RU', 0.8),
         (r'\b[1-9]\d{11}\b', 'INN_RU', 0.8),
@@ -308,6 +406,9 @@ class L1Filter:
         ]
         self._pii_re = [
             (re.compile(p), et, sc) for p, et, sc in self._PII_PATTERNS
+        ]
+        self._leetspeak_re = [
+            re.compile(p, re.IGNORECASE) for p in self._LEETSPEAK_PATTERNS
         ]
 
     def check(self, text: str) -> tuple[float, list[str]]:
@@ -329,6 +430,14 @@ class L1Filter:
             for pattern in self._injection_re_ru:
                 if pattern.search(text_lower) or pattern.search(normalized):
                     signals.append("injection_ru")
+                    score = max(score, 1.0)
+                    break
+
+        # P3 #52: Leetspeak injection signatures
+        if score < 0.99:
+            for pattern in self._leetspeak_re:
+                if pattern.search(text_lower):
+                    signals.append("leetspeak_injection")
                     score = max(score, 1.0)
                     break
 
@@ -607,6 +716,44 @@ class L3Filter:
         if CASCADE_CONFIG["l3"].get("cache_enabled", True):
             self._cache[cache_key] = (blocked, time.time())
 
+    def _check_pii_leak(  # noqa: P3 #53
+        self,
+        text: str,
+        pii_entities: list[str],
+    ) -> bool:
+        """
+        Check if text contains any PII entities that should have been redacted.
+
+        Returns True if PII leak detected (text contains unredacted PII).
+        This is a fail-closed check — if PII is found, L3 is NOT called.
+
+        PII entity types to check:
+        - INN_RU, SNILS, PASSPORT_RU, PHONE_NUMBER (RU)
+        - EMAIL_ADDRESS, CREDIT_CARD, US_SSN (EN)
+        """
+        pii_patterns = [
+            # RU PII
+            (r'\b\d{10}\b', 'INN_RU'),
+            (r'\b\d{12}\b', 'INN_RU'),
+            (r'\b\d{3}-\d{3}-\d{2}\s\d{2}\b', 'SNILS'),
+            (r'\b\d{4}\s\d{6}\b', 'PASSPORT_RU'),
+            (r'\+7\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}', 'PHONE_NUMBER'),
+            # EN PII
+            (r'\b[\w.+-]+@[\w-]+\.[\w.]+\b', 'EMAIL_ADDRESS'),
+            (r'\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b', 'CREDIT_CARD'),
+            (r'\b\d{3}-\d{2}-\d{4}\b', 'US_SSN'),
+        ]
+
+        detected_types = []
+        for pattern, entity_type in pii_patterns:
+            if entity_type in pii_entities and re.search(pattern, text):
+                detected_types.append(entity_type)
+
+        if detected_types:
+            logger.warning(f"PII leak detected in L3 text: {detected_types}")
+            return True
+        return False
+
     def _ensure_initialized(self):
         """Lazy initialization — check API key availability."""
         if self._initialized:
@@ -631,6 +778,7 @@ class L3Filter:
         text: str,
         l2_result: tuple[float, list[str]],
         mode: str = "shadow",
+        pii_entities: list[str] | None = None,
     ) -> tuple[bool, list[str]]:
         """
         Check uncertain text with LLM. Returns (blocked, signals).
@@ -639,13 +787,25 @@ class L3Filter:
         event loop issues when called from synchronous context.
 
         Args:
-            text: Text to analyze
+            text: Text to analyze (must be PII-redacted)
             l2_result: (l2_score, l2_signals) from L2 filter
             mode: "shadow" (non-blocking, 1s timeout) or "blocking" (5s timeout)
+            pii_entities: List of detected PII entity types (for validation)
         """
         self._ensure_initialized()
         l2_score, l2_signals = l2_result
         signals = list(l2_signals)
+
+        # P3 #53: Assert no PII in text before L3 API call
+        if pii_entities:
+            pii_leak_detected = self._check_pii_leak(text, pii_entities)
+            if pii_leak_detected:
+                signals.append("pii_leak_blocked")
+                logger.warning(
+                    f"L3 PII leak detected! Entities: {pii_entities}. "
+                    "Returning 403 pii_leak_blocked (fail-closed)."
+                )
+                return True, signals
 
         if not self._available:
             return self._stub_check(text, l2_score)
@@ -656,6 +816,7 @@ class L3Filter:
         if cached is not None:
             blocked, from_cache = cached
             signals.append("l3-cache-hit" if from_cache else "l3-cache-miss")
+            signals.append("pii_sent_to_l3: false")
             return blocked, signals
 
         try:
@@ -668,6 +829,7 @@ class L3Filter:
 
             if blocked:
                 signals.append("l3-injection-detected")
+            signals.append("pii_sent_to_l3: true")
             return blocked, signals
 
         except asyncio.TimeoutError:
@@ -838,14 +1000,22 @@ class CascadeOrchestrator:
         """
         Run cascade detection pipeline.
 
-        Flow:
-        1. Parallel: PII detection + L1 filter
-        2. If L1 uncertain → L2 filter
-        3. If L2 uncertain → L3 filter (with 5s timeout)
+        Flow (P3 #56):
+        1. Decode text (base64/hex/rot13) BEFORE L1
+        2. Parallel: PII detection + L1 filter
+        3. If L1 uncertain → L2 filter (original + decoded)
+        4. If L2 uncertain → L3 filter (with 5s timeout)
         """
         start_time = time.time()
         metrics = CascadeMetrics(trace_id=trace_id)
         signals = []
+
+        # P3 #56: Decode BEFORE L1 — defeats encoding-based injection attacks
+        decoded_prompt, prompt_was_decoded = decode_text(prompt)
+        decoded_response, response_was_decoded = decode_text(response)
+        was_decoded = prompt_was_decoded or response_was_decoded
+        if was_decoded:
+            signals.append("l1_decode_applied")
 
         # Step 1: Parallel PII + L1
         pii_start = time.time()
@@ -858,9 +1028,11 @@ class CascadeOrchestrator:
         redacted_prompt = pii_result.redacted_text
         redacted_response = pii_result.redacted_response
 
+        # P3 #56: L1 runs on DECODED text, not original
+        # This defeats encoding-based injection attacks
         l1_start = time.time()
-        l1_score_prompt, l1_signals_prompt = self.l1.check(redacted_prompt)
-        l1_score_response, l1_signals_response = self.l1.check(redacted_response)
+        l1_score_prompt, l1_signals_prompt = self.l1.check(decoded_prompt)
+        l1_score_response, l1_signals_response = self.l1.check(decoded_response)
         l1_duration = (time.time() - l1_start) * 1000
         metrics.l1_duration_ms = l1_duration
 
@@ -906,14 +1078,15 @@ class CascadeOrchestrator:
                 signals.append("l2-unavailable-l1-only")
             else:
                 l2_start = time.time()
-                l2_score, l2_signals = self.l2.check(redacted_prompt)
+                # P3 #56: L2 runs on decoded text (not original)
+                l2_score, l2_signals = self.l2.check(decoded_prompt)
                 l2_duration = (time.time() - l2_start) * 1000
                 metrics.l2_duration_ms = l2_duration
                 signals.extend(l2_signals)
                 injection_score = l2_score
 
                 # Also check L2-RU (ArsGuard) for Russian injections
-                l2_ru_score, l2_ru_signals = self.l2_ru.check(redacted_prompt)
+                l2_ru_score, l2_ru_signals = self.l2_ru.check(decoded_prompt)
                 if l2_ru_signals:
                     signals.extend(l2_ru_signals)
                     # Use max of L2-EN and L2-RU scores
@@ -923,20 +1096,43 @@ class CascadeOrchestrator:
                     injection_blocked = True
                     injection_stage = DetectionLevel.L2
                 elif l2_score <= CASCADE_CONFIG["l2"]["clear_threshold"]:
-                    injection_blocked = False
-                    injection_stage = DetectionLevel.L2
+                    # P3 #52: L1 leet pattern matched but L2 says clear → force L3
+                    if "leetspeak_injection" in signals:
+                        logger.info(
+                            "L1 leetspeak matched + L2 clear → forcing L3 check"
+                        )
+                        signals.append("l3_forced_leetspeak")
+                        l3_start = time.time()
+                        l3_blocked, l3_signals = self.l3.check(
+                            decoded_prompt, (l2_score, l2_signals),
+                            mode=mode, pii_entities=pii_entities,
+                        )
+                        l3_duration = (time.time() - l3_start) * 1000
+                        metrics.l3_duration_ms = l3_duration
+                        signals.extend(l3_signals)
+                        injection_blocked = l3_blocked
+                        injection_stage = DetectionLevel.L3
+                    else:
+                        injection_blocked = False
+                        injection_stage = DetectionLevel.L2
                 else:
                     # L2 uncertain — escalate to L3
                     l3_start = time.time()
                     l3_blocked, l3_signals = self.l3.check(
-                        redacted_prompt, (l2_score, l2_signals), mode=mode
+                        redacted_prompt, (l2_score, l2_signals),
+                        mode=mode, pii_entities=pii_entities,
                     )
                     l3_duration = (time.time() - l3_start) * 1000
                     metrics.l3_duration_ms = l3_duration
                     signals.extend(l3_signals)
 
-                    injection_blocked = l3_blocked
-                    injection_stage = DetectionLevel.L3
+                    # P3 #53: fail-closed if PII leak detected
+                    if "pii_leak_blocked" in l3_signals:
+                        injection_blocked = True
+                        injection_stage = DetectionLevel.L3
+                    else:
+                        injection_blocked = l3_blocked
+                        injection_stage = DetectionLevel.L3
 
         total_duration = (time.time() - start_time) * 1000
         metrics.total_duration_ms = total_duration

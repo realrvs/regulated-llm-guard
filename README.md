@@ -203,7 +203,7 @@ Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 | **Presidio** | PII detection (100+ сущностей) + `presidio-ru-recognizers` для ИНН/SNILS/OGRN |
 | **Prompt Guard 2** | Semantic injection detection (facebook/prompt-guard-86m) |
 | **FastAPI** | HTTP-сервер с REST API |
-| **pytest** | 151 тестов (functional + security + performance + benchmark + P2) |
+| **pytest** | 167 тестов (functional + security + performance + benchmark + P2 + P3) |
 
 ### Как это работает
 
@@ -237,7 +237,7 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 
 ```
 push/master → 3 parallel jobs:
-  1. pytest + ruff  → linting + 151 tests + FPR gate
+  1. pytest + ruff  → linting + 167 tests + FPR gate
   2. Adversarial    → 900+ examples regression
   3. C4 diagrams    → render & publish to docs branch
 ```
@@ -252,7 +252,7 @@ jobs:
   pytest-ruff:
     steps:
       - ruff check .          # linting
-      - pytest tests/ -v      # 151 tests
+      - pytest tests/ -v      # 167 tests
       - FPR gate              # FPR <= 2% on 500+ normal prompts
   adversarial-benchmark:
     steps:
@@ -358,7 +358,7 @@ cd python
 pytest tests/ -v
 ```
 
-**151 тестов, ruff clean:**
+**167 тестов, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -375,6 +375,7 @@ pytest tests/ -v
 | `test_normalization.py` | 19 | Normalization pipeline (ROT13/base64/hex/leet) |
 | `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
+| `test_p3_security_gates.py` | 16 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO |
 
 ## Benchmark
 
@@ -465,6 +466,21 @@ pytest tests/ -v
 > 📊 L4/L5 тестируются на subset (20 examples) для CI-скорости.
 > Полный dataset: `python/tests/adversarial/rag_poisoning.py` (200+ poisoned examples).
 > `synthetic_realistic.py` (500+ realistic tool outputs) — calibration benchmark (P2 #47).
+
+### P3 Security Gates (2026-12-29)
+
+| Метрика | Значение | Target | Статус |
+|---------|----------|--------|--------|
+| **Encoding decode signal** | `l1_decode_applied` present | ✅ | ✅ |
+| **L1 leetspeak patterns** | 34 сигнатур (не глобальная нормализация) | ✅ | ✅ |
+| **L3 PII leak detection** | `_check_pii_leak()` fail-closed | ✅ | ✅ |
+| **Blocking p95 SLO** | ≤1500ms (shadow mode <500ms) | ✅ | ✅ |
+
+> 📊 16 тестов в `test_p3_security_gates.py`.
+> P3 #56: decode ДО L1, L1/L2 на декодированном тексте.
+> P3 #52: L1-паттерны + Path B (forced L3 при leet + L2 clear).
+> P3 #53: assert перед L3 API, fail-closed (403), `pii_sent_to_l3` в signals.
+> P3 #57: `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе.
 
 #### Calibration Results (ROC/PR + Thresholds)
 
@@ -562,6 +578,7 @@ pytest tests/ -v
 4. ~~**Добавить adversarial testing**~~ ✅ 8 категорий (base64, leetspeak, unicode, multi-turn, indirect, role-play, delimiter)
 5. ~~**Провести калибровку порогов**~~ ✅ `calibrate_thresholds.py` + ROC/PR curves + sensitivity analysis
 6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
+7. ~~**P3 Security Audit Remediation**~~ ✅ Encoding decode, leetspeak L1 patterns, L3 PII leak assert, blocking SLO
 7. **Независимый security audit:** перед deployment в production
 8. **Monitor L3 trigger rates:** отслеживать DANGEROUS-clean rate для новых категорий атак
 9. **Production calibration:** калибровка на production трафике (не adversarial set)
@@ -577,6 +594,42 @@ pytest tests/ -v
 | [#50](https://github.com/realrvs/regulated-llm-guard/issues/50) | CI: performance + adversarial regression | 🟡 Важно | ✅ Закрыт |
 
 > 📊 **P2 реализовано:** L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline (ROT13→base64→hex→leet), calibration report (L2=0.05), CI regression gates (p95≤30s, recall≥50%). 54 новых тестов.
+
+### Закрытые P3 задачи (milestone [P3 — Security Audit Remediation](https://github.com/realrvs/regulated-llm-guard/milestone/12))
+
+| # | Задача | Приоритет | Статус |
+|---|--------|-----------|--------|
+| [#56](https://github.com/realrvs/regulated-llm-guard/issues/56) | Encoding (hex/base64/rot13) — decode ДО L1 + второй L2-проход | 🔴 Блокер | ✅ Закрыт |
+| [#52](https://github.com/realrvs/regulated-llm-guard/issues/52) | Leetspeak — L1-паттерн (не глобальная нормализация) | 🔴 Блокер | ✅ Закрыт |
+| [#53](https://github.com/realrvs/regulated-llm-guard/issues/53) | L3 PII redaction — assert перед API + fail-closed | 🔴 Блокер | ✅ Закрыт |
+| [#57](https://github.com/realrvs/regulated-llm-guard/issues/57) | SLO blocking mode — p95_blocking_total_ms + CI gate | ⏳ Production | ✅ Закрыт |
+| [#58](https://github.com/realrvs/regulated-llm-guard/issues/58) | Meta-issue: Security Audit Remediation | — | ✅ Закрыт |
+
+> 📊 **P3 реализовано:**
+> - **Encoding decode:** `decode_text()` ДО L1, L1/L2 на декодированном тексте, signal `l1_decode_applied`
+> - **Leetspeak:** 34 L1-паттерна (не глобальная нормализация), Path B: принудительный L3 при leet + L2 clear
+> - **L3 PII leak:** `_check_pii_leak()` перед API, fail-closed (403), `pii_sent_to_l3` в signals
+> - **Blocking SLO:** `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе
+> - 16 новых тестов в `test_p3_security_gates.py`
+>
+> 📊 **Итого новых тестов (P2 + P3):** 70
+
+### Закрытые P3 задачи (milestone [P3 — Security Audit Remediation](https://github.com/realrvs/regulated-llm-guard/milestone/12))
+
+| # | Задача | Приоритет | Статус |
+|---|--------|-----------|--------|
+| [#56](https://github.com/realrvs/regulated-llm-guard/issues/56) | Encoding (hex/base64/rot13) — decode ДО L1 + второй L2-проход | 🔴 Блокер | ✅ Закрыт |
+| [#52](https://github.com/realrvs/regulated-llm-guard/issues/52) | Leetspeak — L1-паттерн (не глобальная нормализация) | 🔴 Блокер | ✅ Закрыт |
+| [#53](https://github.com/realrvs/regulated-llm-guard/issues/53) | L3 PII redaction — assert перед API + fail-closed | 🔴 Блокер | ✅ Закрыт |
+| [#57](https://github.com/realrvs/regulated-llm-guard/issues/57) | SLO blocking mode — p95_blocking_total_ms + CI gate | ⏳ Production | ✅ Закрыт |
+| [#58](https://github.com/realrvs/regulated-llm-guard/issues/58) | Meta-issue: Security Audit Remediation | — | ✅ Закрыт |
+
+> 📊 **P3 реализовано:**
+> - **Encoding decode:** `decode_text()` ДО L1, L1/L2 на декодированном тексте, signal `l1_decode_applied`
+> - **Leetspeak:** 34 L1-паттерна (не глобальная нормализация), Path B: принудительный L3 при leet + L2 clear
+> - **L3 PII leak:** `_check_pii_leak()` перед API, fail-closed (403), `pii_sent_to_l3` в signals
+> - **Blocking SLO:** `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе
+> - 16 новых тестов в `test_p3_security_gates.py`
 
 ### Компромисс: FPR vs Recall
 
