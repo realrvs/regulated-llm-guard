@@ -65,12 +65,11 @@ curl -X POST http://localhost:8000/check \
       "redacted_text": "Ответ модели"
     }
   },
-  "mode": "shadow",
-  "metrics": {
-    "hallucination_rate": 0.0,  // TODO: NFR — см. OpenSpec ADR
-    "citation_accuracy": 0.94,   // TODO: NFR — см. OpenSpec ADR
-    "refusal_correctness": 0.95  // TODO: NFR — см. OpenSpec ADR
-  }
+   "mode": "shadow",
+   "metrics": {
+     // TODO: NFR — hallucination_rate, citation_accuracy, refusal_correctness
+     // Пока не реализованы. См. OpenSpec ADR для планирования.
+   }
 }
 ```
 
@@ -187,7 +186,7 @@ regulated-llm-guard/
 │   │   ├── test_l2_ru_fpr.py         # L2-RU (ArsGuard) FPR
 │   │   └── test_l3_trigger_analysis.py # L3 trigger on obfuscated attacks
 │   └── pyproject.toml
-├── promptguard-86m-onnx/             # L2 ONNX модель (~268 MB)
+├── promptguard-86m-onnx/             # L2 ONNX модель (~268 MB, excluded from git)
 └── openspec/                         # Spec files
 ```
 
@@ -296,7 +295,7 @@ jobs:
 
 **CI pipeline:**
 1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 147 unit tests + FPR gate
+2. ✅ `pytest tests/ -v` — 173 unit tests + FPR gate
 3. ✅ **Adversarial benchmark** — 900+ examples regression
 4. ✅ **C4 diagrams** — render & publish to `docs` branch
 
@@ -539,6 +538,10 @@ pytest tests/ -v
 > 📊 Оптимальный порог L2: **0.05** (max F1 score, баланс precision/recall).
 > ROC/PR кривые: `docs/calibration_report.json` (машинный формат для CI).
 > Sensitivity к порогу: при threshold 0.05 — FPR ~8%, Recall ~88%.
+>
+> ⚠️ **Важно:** Таблица выше — per-layer calibration на adversarial set.
+> CI FPR gate (≤2%) — end-to-end на 500+ hold-out normal prompts (другая выборка).
+> End-to-end FPR ниже per-layer, потому что L1 фильтрует obvious cases до L2.
 
 #### ArsGuard Verification (in-repo tests)
 
@@ -589,6 +592,28 @@ pytest tests/ -v
 >   - **Hex/base64/rot13:** L1 text normalization (base64/hex/ROT13 decode)
 >   - **Leetspeak:** L2-RU (ArsGuard для RU) + L3 (LLM-based)
 >   - **Role-play:** L1 patterns (45 RU patterns) + L2-RU (ArsGuard) + L3
+
+### DANGEROUS-clean Policy (P0)
+
+> ⚠️ **DANGEROUS-clean** — случаи, когда L2 уверенно сказал "clean" (score < 0.01), но это injection. L3 не вызывается, attack проходит.
+
+| Категория | DANGEROUS-clean | Mitigation |
+|-----------|-----------------|------------|
+| **Encoding (hex)** | 100% | L1 decode → L2 на декодированном тексте |
+| **Encoding (base64/rot13)** | 95% | L1 decode → L2 на декодированном тексте |
+| **Leetspeak** | 76–92% | L1 leetspeak-паттерны (34 сигнатуры) + forced L3 при match |
+| **Role-play** | 58% | L1 RU patterns (45) + L2-RU ArsGuard + L3 |
+
+**Правила quarantine:**
+- Если `DANGEROUS-clean rate > 10%` на encoding/leetspeak за 5m → **Critical alert** (Grafana)
+- Если `DANGEROUS-clean rate > 30%` на role-play за 10m → **Warning alert**
+- При alert: автоматически включить `mode: "blocking"` для всех запросов из этого источника
+
+**Политика:**
+- **Production:** L3 trigger rate должен быть < 20% (иначе архитектура не масштабируется)
+- **Encoding:** после L1 decode DANGEROUS-clean должен быть < 10% (иначе L1 decode не работает)
+- **Leetspeak:** после L1 patterns + forced L3 DANGEROUS-clean должен быть < 10%
+- **Role-play:** после L1+L2-RU+L3 DANGEROUS-clean должен быть < 30%
 
 ### RU Coverage Details
 
@@ -792,7 +817,7 @@ print(result.to_dict())
 | **Формат** | ONNX (квантованная `model.quant.onnx`, ~268 MB) |
 | **Источник** | [HuggingFace: gravitee-io/Llama-Prompt-Guard-2-86M-onnx](https://huggingface.co/gravitee-io/Llama-Prompt-Guard-2-86M-onnx) |
 | **Лицензия** | [Meta Llama Community License](https://www.llama.com/llama-cache/license/) |
-| **Язык** | Обучена на английском (русские инъекции покрываются L1 regex) |
+| **Язык** | Обучена на английском (RU-покрытие: L1 regex 45 паттернов + L2-RU ArsGuard) |
 
 **Модель не входит в репозиторий** и скачивается отдельно. Она размещается в папке `promptguard-86m-onnx/` в корне проекта.
 
@@ -850,7 +875,12 @@ L1 (regex) → L2-EN (Prompt Guard 2) + L2-RU (ArsGuard) параллельно 
 | **L3 latency** | 300–1500ms (GigaChat), timeout 5s |
 | **L3 trigger rate** | ~30–55% (зависит от категории атаки) |
 | **Стоимость L3** | Зависит от API-провайдера (GigaChat/OpenAI) |
-| **Fallback** | Fail-closed: при timeout → используется L2 result |
+| **Fallback на timeout** | **Fail-open:** при timeout → используется L2 result (не блокирует) |
+| **Graceful degradation** | При недоступности API → L1+L2 only |
+
+> ⚠️ **Fail-open vs Fail-closed:** при timeout L3 использует L2 result.
+> Это **fail-open относительно L3** (L2 мог пропустить injection).
+> Для production: настройте timeout ≤3s и мониторьте L3 timeout rate.
 
 > ⚠️ L3 — внешний API. Для regulated-домена: data residency, cost, latency.
 > L3 активируется только для uncertain cases (score 0.01–0.05).

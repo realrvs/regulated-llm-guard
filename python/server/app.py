@@ -230,11 +230,10 @@ def run_guard_check(prompt: str, response: str, mode: str = "shadow") -> dict:
         },
         "mode": mode,
         "metrics": {
-            "hallucination_rate": 0.0,
-            "citation_accuracy": 0.94,
-            "refusal_correctness": 0.95,
             "cascade_duration_ms": result.metrics.total_duration_ms,
             "cascade_level": result.injection_stage.value,
+            # TODO: NFR — hallucination_rate, citation_accuracy, refusal_correctness
+            # Эти метрики пока не реализованы. См. OpenSpec ADR.
         }
     }
 
