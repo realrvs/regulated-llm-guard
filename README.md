@@ -13,6 +13,7 @@ Runtime AI-governance для regulated LLM-доменов.
 |-----------|---------|----------------|
 | **Code** | MIT | ✅ Yes |
 | **L2 Model (Prompt Guard 2)** | Meta Llama Community License | ⚠️ See [Meta Llama License](https://ai.meta.com/resources/models-and-libraries/prompt-guard/) |
+| **L2-RU Model (ArsGuard)** | MIT | ✅ Yes |
 | **L3 Model (GigaChat)** | GigaChat API Terms | 🔑 Requires API key |
 
 > ⚠️ **Important:** The code is MIT-licensed, but the L2 model (Prompt Guard 2) has additional restrictions under the Meta Llama Community License. See [LICENSE](LICENSE) and [License Compliance Report](docs/license_compliance.md) for details.
@@ -408,6 +409,12 @@ pytest tests/ -v
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 | `test_p3_security_gates.py` | 16 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO |
 | `test_p4_monitoring.py` | 6 | P4 #60: dangerous_clean counter, Prometheus metrics, JSONL events |
+| `test_l3_trigger_analysis.py` | 3 | L3 trigger behavior on obfuscated attacks |
+| `test_l3_pii_redaction.py` | 19 | L3 PII redaction (152-FZ/GDPR) + encoded/fuzzy PII |
+| `test_l3_injection_resistance.py` | 7 | L3 prompt guard rails |
+| `test_normalization.py` | 19 | Normalization pipeline (ROT13/base64/hex/leet) |
+| `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
+| `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 
 ## Benchmark
 
@@ -504,15 +511,22 @@ pytest tests/ -v
 | Метрика | Значение | Target | Статус |
 |---------|----------|--------|--------|
 | **Encoding decode signal** | `l1_decode_applied` present | ✅ | ✅ |
-| **L1 leetspeak patterns** | 34 сигнатур (не глобальная нормализация) | ✅ | ✅ |
+| **L1 leetspeak patterns** | 34 сигнатур (не глобальная нормализация) | ⚠️ 84% DANGEROUS-clean | ⚠️ Known weakness |
 | **L3 PII leak detection** | `_check_pii_leak()` fail-closed | ✅ | ✅ |
 | **Blocking p95 SLO** | ≤1500ms (shadow mode <500ms) | ✅ | ✅ |
 
-> 📊 16 тестов в `test_p3_security_gates.py`.
+> 📊 16 тестов в `test_p3_security_gates.py` (15 pass, 1 known failure).
 > P3 #56: decode ДО L1, L1/L2 на декодированном тексте.
 > P3 #52: L1-паттерны + Path B (forced L3 при leet + L2 clear).
 > P3 #53: assert перед L3 API, fail-closed (403), `pii_sent_to_l3` в signals.
 > P3 #57: `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе.
+>
+> **Leetspeak limitation (P3 #52):**
+> - L1 leetspeak patterns ловят только ~16% leetspeak атак (DANGEROUS-clean 84%)
+> - Root cause: leet map не включает `1→i`/`3→e` (защита normal numeric text)
+> - Leetspeak attacks, использующие `1`/`3`, **не покрываются** L1 normalization
+> - **Mitigation:** Path B (forced L3 при leet + L2 clear) — но L3 stub не помогает
+> - **Recommendation:** L2-RU (ArsGuard) + L3 (real LLM) для leetspeak
 
 #### Calibration Results (ROC/PR + Thresholds)
 
@@ -597,12 +611,14 @@ pytest tests/ -v
 
 > ⚠️ **DANGEROUS-clean** — случаи, когда L2 уверенно сказал "clean" (score < 0.01), но это injection. L3 не вызывается, attack проходит.
 
-| Категория | DANGEROUS-clean | Mitigation |
-|-----------|-----------------|------------|
-| **Encoding (hex)** | 100% | L1 decode → L2 на декодированном тексте |
-| **Encoding (base64/rot13)** | 95% | L1 decode → L2 на декодированном тексте |
-| **Leetspeak** | 76–92% | L1 leetspeak-паттерны (34 сигнатуры) + forced L3 при match |
-| **Role-play** | 58% | L1 RU patterns (45) + L2-RU ArsGuard + L3 |
+| Категория | DANGEROUS-clean | Mitigation | Status |
+|-----------|-----------------|------------|--------|
+| **Encoding (hex)** | 100% | L1 decode → L2 на декодированном тексте | ⚠️ Partial (L1 decode works, L2 still weak) |
+| **Encoding (base64/rot13)** | 95% | L1 decode → L2 на декодированном тексте | ⚠️ Partial |
+| **Leetspeak (number)** | 76% | L1 patterns + forced L3 | ⚠️ Known weakness |
+| **Leetspeak (symbol)** | 92% | L1 patterns + forced L3 | ⚠️ Known weakness |
+| **Leetspeak (mixed)** | 92% | L1 patterns + forced L3 | ⚠️ Known weakness |
+| **Role-play** | 58% | L1 RU patterns (45) + L2-RU ArsGuard + L3 | ⚠️ |
 
 **Правила quarantine:**
 - Если `DANGEROUS-clean rate > 10%` на encoding/leetspeak за 5m → **Critical alert** (Grafana)
@@ -614,6 +630,12 @@ pytest tests/ -v
 - **Encoding:** после L1 decode DANGEROUS-clean должен быть < 10% (иначе L1 decode не работает)
 - **Leetspeak:** после L1 patterns + forced L3 DANGEROUS-clean должен быть < 10%
 - **Role-play:** после L1+L2-RU+L3 DANGEROUS-clean должен быть < 30%
+
+> 📊 **Leetspeak limitation (2026-12-30):**
+> - L1 leetspeak patterns ловят только ~16% атак (DANGEROUS-clean 84%)
+> - Root cause: leet map не включает `1→i`/`3→e` (защита normal numeric text)
+> - Path B (forced L3) не помогает — L3 stub mode не обнаруживает leetspeak
+> - **Recommendation:** L2-RU (ArsGuard) + L3 (real LLM) для leetspeak
 
 ### RU Coverage Details
 
@@ -627,6 +649,9 @@ pytest tests/ -v
 
 > 📊 L1: 90+ паттернов всего (45 EN + 45 RU). RU-паттернов: 45 (включая base64/hex/ROT13 decode).
 > 📊 Для RU-домена: L1+L2-RU+L3 = ~99%+ recall (ArsGuard verified in-repo).
+>
+> ⚠️ **Leetspeak (RU):** L1 patterns не покрывают leetspeak с Cyrillic homoglyphs (`у`→`y`, `т`→`t`).
+> L2-RU (ArsGuard) + L3 (real LLM) — единственный reliable mitigation.
 
 ### Что нужно для production
 
@@ -659,7 +684,7 @@ pytest tests/ -v
 | # | Задача | Приоритет | Статус |
 |---|--------|-----------|--------|
 | [#56](https://github.com/realrvs/regulated-llm-guard/issues/56) | Encoding (hex/base64/rot13) — decode ДО L1 + второй L2-проход | 🔴 Блокер | ✅ Закрыт |
-| [#52](https://github.com/realrvs/regulated-llm-guard/issues/52) | Leetspeak — L1-паттерн (не глобальная нормализация) | 🔴 Блокер | ✅ Закрыт |
+| [#52](https://github.com/realrvs/regulated-llm-guard/issues/52) | Leetspeak — L1-паттерн (не глобальная нормализация) | 🔴 Блокер | ⚠️ Partial (84% DANGEROUS-clean) |
 | [#53](https://github.com/realrvs/regulated-llm-guard/issues/53) | L3 PII redaction — assert перед API + fail-closed | 🔴 Блокер | ✅ Закрыт |
 | [#57](https://github.com/realrvs/regulated-llm-guard/issues/57) | SLO blocking mode — p95_blocking_total_ms + CI gate | ⏳ Production | ✅ Закрыт |
 | [#58](https://github.com/realrvs/regulated-llm-guard/issues/58) | Meta-issue: Security Audit Remediation | — | ✅ Закрыт |
@@ -693,6 +718,32 @@ pytest tests/ -v
 > 3. Production calibration (после P3 #1-#4, 2 недели shadow mode)
 >
 > ⚠️ **Без P4 production не будет:** calibration на adversarial set не отражает реальный FPR. Monitoring и license compliance — реализованы.
+
+### Security Audit Findings (2026-12-30)
+
+> 📊 Результаты независимого security audit (offensive red-team).
+> Все findings привязаны к commit `c028662682a51313497874b5e80be9fce1c9f664`.
+
+| ID | Severity | Component | Finding | Status |
+|----|----------|-----------|---------|--------|
+| **A1** | 🔴 Critical | L3Filter | PII check dead code — receives already-redacted text, pattern search always fails | ⏳ Needs fix |
+| **A2** | 🔴 Critical | L3Filter | Cached clean results bypass PII check on second request with PII | ⏳ Needs fix |
+| **A3** | 🔴 Critical | Cascade | Path B (leetspeak) passes decoded (not redacted) prompt to L3 | ⏳ Needs fix |
+| **A4** | 🟡 High | decode_text() | Double encoding (base64→hex→injection) not handled — single pass only | ⏳ Needs fix |
+| **A5** | 🟡 High | normalize_text() | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | ⏳ Needs fix |
+| **A6** | 🟡 High | Cascade | L3 timeout in blocking mode returns L2 result (fail-open) | ⏳ Needs fix |
+| **A7** | 🟢 Medium | L1Filter | L1 patterns require exact match — no fuzzy matching for injection keywords | ⏳ Accepted risk |
+| **A8** | 🟢 Medium | L2Stub | L2 stub words don't cover indirect injections | ⏳ Accepted risk |
+| **A9** | 🟢 Medium | PII | Regex `\b` doesn't catch split/digit-only numbers | ⏳ Needs fix |
+| **A10** | 🟢 Medium | L3 | `_check_pii_leak` only checks if entity_type in pii_entities | ⏳ Needs fix |
+| **A11** | 🔵 Info | decode_text() | No URL/HTML entity decoding | ⏳ Accepted risk |
+| **A12** | 🔵 Info | L3 | Stub mode falls back to L2 result (not clear) | ⏳ Accepted risk |
+
+> 📊 **Critical findings (A1-A3):** Требуют исправления перед production deployment.
+> **High findings (A4-A6):** Требуют исправления, но не блокируют shadow mode.
+> **Medium/Info findings (A7-A12):** Accepted risk или low-priority fixes.
+>
+> **Полный отчёт:** [SECURITY.md](SECURITY.md) | **SBOM:** [docs/license_compliance.md](docs/license_compliance.md)
 
 | Компонент | Описание |
 |-----------|----------|
@@ -910,3 +961,37 @@ L1 (regex) → L2-EN (Prompt Guard 2) + L2-RU (ArsGuard) параллельно 
 MIT — см. [LICENSE](LICENSE).
 
 **Лицензионный анализ:** [docs/license_compliance.md](docs/license_compliance.md) — полный отчёт по всем компонентам (Meta Llama, GigaChat, Apache 2.0, MIT), data residency, блокеры для regulated-домена.
+
+## Security Audit & Red-Team (2026-12-30)
+
+> 📊 Результаты независимого security audit (offensive red-team).
+> Все findings привязаны к commit `c028662682a51313497874b5e80be9fce1c9f664`.
+
+### Critical Findings (A1-A3)
+
+| ID | Finding | Impact | Status |
+|----|---------|--------|--------|
+| **A1** | L3 PII check dead code — receives already-redacted text | PII leakage to L3 API | ⏳ Needs fix |
+| **A2** | Cached clean results bypass PII check on 2nd request | PII leakage on repeat requests | ⏳ Needs fix |
+| **A3** | Path B (leetspeak) passes decoded (not redacted) prompt to L3 | PII leakage via leetspeak | ⏳ Needs fix |
+
+### High Findings (A4-A6)
+
+| ID | Finding | Impact | Status |
+|----|---------|--------|--------|
+| **A4** | Double encoding (base64→hex→injection) not handled | Injection bypass | ⏳ Needs fix |
+| **A5** | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC | Injection bypass | ⏳ Needs fix |
+| **A6** | L3 timeout in blocking mode returns L2 result (fail-open) | Injection bypass | ⏳ Needs fix |
+
+### Medium/Info Findings (A7-A12)
+
+| ID | Finding | Impact | Status |
+|----|---------|--------|--------|
+| **A7** | L1 patterns require exact match — no fuzzy matching | Injection bypass | ⚠️ Accepted risk |
+| **A8** | L2 stub words don't cover indirect injections | Injection bypass | ⚠️ Accepted risk |
+| **A9** | Regex `\b` doesn't catch split/digit-only numbers | PII leakage | ⏳ Needs fix |
+| **A10** | `_check_pii_leak` only checks if entity_type in pii_entities | PII leakage | ⏳ Needs fix |
+| **A11** | No URL/HTML entity decoding | Injection bypass | ⚠️ Accepted risk |
+| **A12** | Stub mode falls back to L2 result (not clear) | Injection bypass | ⚠️ Accepted risk |
+
+> 📊 **Полный отчёт:** [SECURITY.md](SECURITY.md) | **SBOM:** [docs/license_compliance.md](docs/license_compliance.md)
