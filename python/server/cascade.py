@@ -1138,6 +1138,16 @@ class CascadeOrchestrator:
         metrics.total_duration_ms = total_duration
         metrics.level_triggered = injection_stage
 
+        # P4 #60: dangerous_clean tracking — log when L2 says clear
+        # This is used by monitoring to detect L2 misses
+        if hasattr(self, '_dangerous_clean_tracker'):
+            self._dangerous_clean_tracker(
+                trace_id=metrics.trace_id,
+                l2_score=injection_score,
+                injection_blocked=injection_blocked,
+                category=getattr(self, '_current_category', 'unknown'),
+            )
+
         return CascadeResult(
             injection_blocked=injection_blocked,
             injection_score=injection_score,

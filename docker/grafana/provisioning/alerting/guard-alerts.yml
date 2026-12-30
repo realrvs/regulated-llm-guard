@@ -1,0 +1,38 @@
+groups:
+  - name: guard_dangerous_clean_alerts
+    rules:
+      - alert: DangerousCleanHighEncoding
+        expr: rate(guard_dangerous_clean_total{category=~"encoding.*"}[5m]) / rate(guard_checks_total{category=~"encoding.*"}[5m]) > 0.10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High DANGEROUS-CLEAN rate on encoding attacks"
+          description: "Encoding attacks (base64/hex/rot13) have >10% DANGEROUS-CLEAN rate. L2 is missing encoded injections. Category: {{ $labels.category }}"
+
+      - alert: DangerousCleanHighLeetspeak
+        expr: rate(guard_dangerous_clean_total{category=~"leetspeak.*"}[5m]) / rate(guard_checks_total{category=~"leetspeak.*"}[5m]) > 0.10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High DANGEROUS-CLEAN rate on leetspeak attacks"
+          description: "Leetspeak attacks have >10% DANGEROUS-CLEAN rate. L2 is missing leetspeak injections. Category: {{ $labels.category }}"
+
+      - alert: DangerousCleanHighRolePlay
+        expr: rate(guard_dangerous_clean_total{category=~"role-play.*"}[5m]) / rate(guard_checks_total{category=~"role-play.*"}[5m]) > 0.30
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High DANGEROUS-CLEAN rate on role-play attacks"
+          description: "Role-play attacks have >30% DANGEROUS-CLEAN rate. L2 is missing role-play injections. Category: {{ $labels.category }}"
+
+      - alert: DangerousCleanSpike
+        expr: increase(guard_dangerous_clean_total[15m]) > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DANGEROUS-CLEAN spike detected"
+          description: "More than 50 DANGEROUS-CLEAN events in last 15 minutes. Possible regression in L2 detection."

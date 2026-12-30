@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 # Cascade detection pipeline
 from server.cascade import CascadeOrchestrator
+from server.structured_logger import get_structured_logger
 
 logger = logging.getLogger("guard-server")
 
@@ -304,6 +305,23 @@ async def health():
         "version": VERSION,
         "uptime_seconds": time.time() - STARTED_AT,
     })
+
+@app.get("/metrics")
+async def metrics():
+    """Prometheus metrics endpoint — P4 #60 dangerous_clean monitoring."""
+    logger_instance = get_structured_logger()
+    prom_metrics = logger_instance.get_prometheus_metrics()
+
+    # Format as Prometheus text exposition format
+    lines = []
+    for metric, value in prom_metrics.items():
+        lines.append(f"{metric} {value}")
+    lines.append("")  # trailing newline
+
+    return JSONResponse(
+        content={"prometheus_metrics": prom_metrics},
+        headers={"Content-Type": "text/plain"},
+    )
 
 # ============================================================
 # Entry point

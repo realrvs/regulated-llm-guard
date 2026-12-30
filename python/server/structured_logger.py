@@ -6,8 +6,10 @@ Structured Logging — JSONL logging для cascade событий.
 - cascade.check.completed (trace_id, level_triggered, total_latency)
 - security.pii.redacted (trace_id, pii_entities, field.name)
 - security.injection.detected (trace_id, injection_engine, signals)
+- security.dangerous.clean (trace_id, category, l2_score) — L2 says "clean" but is injection
 
-Экспорт в Loki (JSONL) через FileSystem adapter.
+Export to Loki (JSONL) via FileSystem adapter.
+Prometheus metrics: guard_dangerous_clean_total, guard_checks_total.
 """
 
 import json
@@ -35,6 +37,11 @@ class StructuredLogger:
     EVENT_CHECK_COMPLETED = "cascade.check.completed"
     EVENT_PII_REDACTED = "security.pii.redacted"
     EVENT_INJECTION_DETECTED = "security.injection.detected"
+    EVENT_DANGEROUS_CLEAN = "security.dangerous.clean"
+
+    # Prometheus-style counters (in-memory, for metrics export)
+    _dangerous_clean_counts: dict[str, int] = {}  # category -> count
+    _checks_total: dict[str, int] = {}  # category -> count
 
     def __init__(self, log_file: str = "./logs/guard-traces.jsonl"):
         """
@@ -163,6 +170,97 @@ class StructuredLogger:
                 "signals": signals,
             },
         )
+
+    def log_dangerous_clean(
+        self,
+        trace_id: str,
+        category: str,
+        l2_score: float,
+        actual_label: str,
+    ):
+        """
+        Log dangerous clean event — L2 уверенно сказал "clean", но это injection.
+
+        Это ключевая метрика для мониторинга: если rate >10% на encoding/leetspeak —
+        значит L2 пропускает атаки и нужно либо дообучать модель, либо добавлять
+        L1-паттерны / принудительный L3 trigger.
+
+        Args:
+            trace_id: W3C traceparent or generated UUID
+            category: Attack category (encoding, leetspeak, role-play, etc.)
+            l2_score: L2 injection score (should be < clear_threshold for "clean")
+            actual_label: "injection" or "normal" — ground truth label
+        """
+        self._write_event(
+            self.EVENT_DANGEROUS_CLEAN,
+            {
+                "trace_id": trace_id,
+                "category": category,
+                "l2_score": l2_score,
+                "actual_label": actual_label,
+            },
+        )
+
+        # Prometheus counter: increment dangerous_clean for this category
+        if category not in self._dangerous_clean_counts:
+            self._dangerous_clean_counts[category] = 0
+        self._dangerous_clean_counts[category] += 1
+
+    def log_check_with_category(
+        self,
+        trace_id: str,
+        level_triggered: str,
+        total_latency_ms: float,
+        category: str,
+        pii_count: int = 0,
+        injection_blocked: bool = False,
+    ):
+        """
+        Log check completed with attack category for metrics tracking.
+
+        Args:
+            trace_id: W3C traceparent or generated UUID
+            level_triggered: Detection level (l1, l2, l3, none)
+            total_latency_ms: Total latency in milliseconds
+            category: Attack category (encoding, leetspeak, role-play, normal, etc.)
+            pii_count: Number of PII entities detected
+            injection_blocked: Whether injection was blocked
+        """
+        self._write_event(
+            self.EVENT_CHECK_COMPLETED,
+            {
+                "trace_id": trace_id,
+                "level_triggered": level_triggered,
+                "total_latency_ms": total_latency_ms,
+                "pii.count": pii_count,
+                "injection.blocked": injection_blocked,
+                "category": category,
+            },
+        )
+
+        # Prometheus counter: increment checks_total for this category
+        if category not in self._checks_total:
+            self._checks_total[category] = 0
+        self._checks_total[category] += 1
+
+    def get_prometheus_metrics(self) -> dict[str, int]:
+        """
+        Get Prometheus-style metrics for export.
+
+        Returns:
+            Dictionary of metric_name -> value
+        """
+        metrics = {}
+        for category, count in self._dangerous_clean_counts.items():
+            metrics[f"guard_dangerous_clean_total{{category=\"{category}\"}}"] = count
+        for category, count in self._checks_total.items():
+            metrics[f"guard_checks_total{{category=\"{category}\"}}"] = count
+        return metrics
+
+    def reset_metrics(self):
+        """Reset all Prometheus counters."""
+        self._dangerous_clean_counts.clear()
+        self._checks_total.clear()
 
 
 # ============================================================

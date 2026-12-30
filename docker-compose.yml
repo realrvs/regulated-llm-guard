@@ -1,70 +1,37 @@
 version: "3.8"
 
 services:
-  guard:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    ports:
-      - "8000:8000"
-    volumes:
-      - guard-logs:/app/logs
-    environment:
-      - GUARD_PORT=8000
-      - GUARD_HOST=0.0.0.0
-      - GUARD_CONFIG_DIR=./configs
-      - GUARD_MODE=shadow
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 2G
-
   prometheus:
     image: prom/prometheus:latest
+    container_name: guard-prometheus
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
     ports:
       - "9090:9090"
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml
-      - prometheus-data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
 
   grafana:
     image: grafana/grafana:latest
+    container_name: guard-grafana
     ports:
       - "3000:3000"
-    volumes:
-      - grafana-data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./docker/grafana/datasources:/etc/grafana/provisioning/datasources
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards
+      - ./docker/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting
     depends_on:
       - prometheus
 
-  tempo:
-    image: grafana/tempo:latest
-    ports:
-      - "3200:3200"
+  guard-textfile-collector:
+    image: prom/node-exporter:latest
+    container_name: guard-textfile-collector
     volumes:
-      - ./tempo.yml:/etc/tempo.yml
-      - tempo-data:/tmp/tempo
-    command: -config.file=/etc/tempo.yml
-
-  loki:
-    image: grafana/loki:latest
-    ports:
-      - "3100:3100"
-    volumes:
-      - ./loki.yml:/etc/loki/loki.yml
-      - loki-data:/loki
-    command: -config.file=/etc/loki/loki.yml
-
-volumes:
-  guard-logs:
-  prometheus-data:
-  grafana-data:
-  tempo-data:
-  loki-data:
+      - ./logs:/var/lib/grafana/textfile:ro
+    command:
+      - "--collector.textfile.directory=/var/lib/grafana/textfile"
