@@ -15,7 +15,7 @@ Runtime AI-governance для regulated LLM-доменов.
 | **L2 Model (Prompt Guard 2)** | Meta Llama Community License | ⚠️ See [Meta Llama License](https://ai.meta.com/resources/models-and-libraries/prompt-guard/) |
 | **L3 Model (GigaChat)** | GigaChat API Terms | 🔑 Requires API key |
 
-> ⚠️ **Important:** The code is MIT-licensed, but the L2 model (Prompt Guard 2) has additional restrictions under the Meta Llama Community License. See [LICENSE](LICENSE) for details.
+> ⚠️ **Important:** The code is MIT-licensed, but the L2 model (Prompt Guard 2) has additional restrictions under the Meta Llama Community License. See [LICENSE](LICENSE) and [License Compliance Report](docs/license_compliance.md) for details.
 
 ## Быстрый старт
 
@@ -637,7 +637,7 @@ pytest tests/ -v
 5. ~~**Провести калибровку порогов**~~ ✅ `calibrate_thresholds.py` + ROC/PR curves + sensitivity analysis
 6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
 7. ~~**P3 Security Audit Remediation**~~ ✅ Encoding decode, leetspeak L1 patterns, L3 PII leak assert, blocking SLO
-8. ~~**P4 Production Readiness**~~ ⏳ Grafana monitoring ✅, calibration + license compliance ⏳
+8. ~~**P4 Production Readiness**~~ ✅ Grafana monitoring ✅, calibration ⏳, license compliance ✅
 9. **Независимый security audit:** перед deployment в production
 10. ~~**Monitor L3 trigger rates**~~ ✅ Grafana dashboard + alerting (encoding/leetspeak >10% → Critical)
 11. **Production calibration:** калибровка на production трафике (не adversarial set)
@@ -673,7 +673,26 @@ pytest tests/ -v
 >
 > 📊 **Итого новых тестов (P2 + P3 + P4):** 76
 
-### P4 Monitoring (Grafana + Prometheus)
+### P4 Production Readiness
+
+| # | Задача | Приоритет | Статус |
+|---|--------|-----------|--------|
+| [#59](https://github.com/realrvs/regulated-llm-guard/issues/59) | Production calibration — 2 недели shadow mode сбора трафика | ⏳ Production | ⏳ Backlog |
+| [#60](https://github.com/realrvs/regulated-llm-guard/issues/60) | Grafana мониторинг DANGEROUS-clean rate по категориям | ⏳ Production | ✅ Закрыт |
+| [#61](https://github.com/realrvs/regulated-llm-guard/issues/61) | Юридическая проверка лицензий L2/L3 для regulated-домена | ⏳ Legal | ✅ Закрыт |
+| [#62](https://github.com/realrvs/regulated-llm-guard/issues/62) | Meta-issue: P4 Production Readiness | — | ⏳ Backlog |
+
+> 📊 **P4 реализовано (#60, #61):**
+> - **Grafana monitoring:** dangerous_clean counter, Prometheus metrics, alerting rules
+> - **License compliance:** [docs/license_compliance.md](docs/license_compliance.md) — полный анализ Meta Llama, GigaChat, Apache 2.0, MIT
+> - **Блокеры:** L2 AUP требует юридической проверки (не блокирует deployment)
+>
+> 📊 **P4 порядок:**
+> 1. ~~Grafana monitoring~~ ✅ Закрыт
+> 2. ~~License compliance~~ ✅ Закрыт
+> 3. Production calibration (после P3 #1-#4, 2 недели shadow mode)
+>
+> ⚠️ **Без P4 production не будет:** calibration на adversarial set не отражает реальный FPR. Monitoring и license compliance — реализованы.
 
 | Компонент | Описание |
 |-----------|----------|
@@ -889,3 +908,5 @@ L1 (regex) → L2-EN (Prompt Guard 2) + L2-RU (ArsGuard) параллельно 
 ## License
 
 MIT — см. [LICENSE](LICENSE).
+
+**Лицензионный анализ:** [docs/license_compliance.md](docs/license_compliance.md) — полный отчёт по всем компонентам (Meta Llama, GigaChat, Apache 2.0, MIT), data residency, блокеры для regulated-домена.
