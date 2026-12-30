@@ -203,7 +203,7 @@ Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 | **Presidio** | PII detection (100+ сущностей) + `presidio-ru-recognizers` для ИНН/SNILS/OGRN |
 | **Prompt Guard 2** | Semantic injection detection (facebook/prompt-guard-86m) |
 | **FastAPI** | HTTP-сервер с REST API |
-| **pytest** | 167 тестов (functional + security + performance + benchmark + P2 + P3) |
+| **pytest** | 173 тестов (functional + security + performance + benchmark + P2 + P3 + P4) |
 
 ### Как это работает
 
@@ -237,7 +237,7 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 
 ```
 push/master → 3 parallel jobs:
-  1. pytest + ruff  → linting + 167 tests + FPR gate
+  1. pytest + ruff  → linting + 173 tests + FPR gate
   2. Adversarial    → 900+ examples regression
   3. C4 diagrams    → render & publish to docs branch
 ```
@@ -252,7 +252,7 @@ jobs:
   pytest-ruff:
     steps:
       - ruff check .          # linting
-      - pytest tests/ -v      # 167 tests
+      - pytest tests/ -v      # 173 tests
       - FPR gate              # FPR <= 2% on 500+ normal prompts
   adversarial-benchmark:
     steps:
@@ -358,7 +358,7 @@ cd python
 pytest tests/ -v
 ```
 
-**167 тестов, ruff clean:**
+**173 тестов, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -376,6 +376,7 @@ pytest tests/ -v
 | `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 | `test_p3_security_gates.py` | 16 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO |
+| `test_p4_monitoring.py` | 6 | P4 #60: dangerous_clean counter, Prometheus metrics, JSONL events |
 
 ## Benchmark
 
@@ -579,8 +580,10 @@ pytest tests/ -v
 5. ~~**Провести калибровку порогов**~~ ✅ `calibrate_thresholds.py` + ROC/PR curves + sensitivity analysis
 6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
 7. ~~**P3 Security Audit Remediation**~~ ✅ Encoding decode, leetspeak L1 patterns, L3 PII leak assert, blocking SLO
-8. ~~**P4 Production Readiness**~~ ⏳ Production calibration, Grafana monitoring, license compliance
+8. ~~**P4 Production Readiness**~~ ⏳ Grafana monitoring ✅, calibration + license compliance ⏳
 9. **Независимый security audit:** перед deployment в production
+10. ~~**Monitor L3 trigger rates**~~ ✅ Grafana dashboard + alerting (encoding/leetspeak >10% → Critical)
+11. **Production calibration:** калибровка на production трафике (не adversarial set)
 
 ### Закрытые P2 задачи (milestone [P2 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/11))
 
@@ -611,23 +614,30 @@ pytest tests/ -v
 > - **Blocking SLO:** `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе
 > - 16 новых тестов в `test_p3_security_gates.py`
 >
-> 📊 **Итого новых тестов (P2 + P3):** 70
+> 📊 **Итого новых тестов (P2 + P3 + P4):** 76
 
-### Закрытые P4 задачи (milestone [P4 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/13))
+### P4 Monitoring (Grafana + Prometheus)
 
-| # | Задача | Приоритет | Статус |
-|---|--------|-----------|--------|
-| [#59](https://github.com/realrvs/regulated-llm-guard/issues/59) | Production calibration — 2 недели shadow mode сбора трафика | ⏳ Production | ⏳ Backlog |
-| [#60](https://github.com/realrvs/regulated-llm-guard/issues/60) | Grafana мониторинг DANGEROUS-clean rate по категориям | ⏳ Production | ⏳ Backlog |
-| [#61](https://github.com/realrvs/regulated-llm-guard/issues/61) | Юридическая проверка лицензий L2/L3 для regulated-домена | ⏳ Legal | ⏳ Backlog |
-| [#62](https://github.com/realrvs/regulated-llm-guard/issues/62) | Meta-issue: P4 Production Readiness | — | ⏳ Backlog |
+| Компонент | Описание |
+|-----------|----------|
+| **dangerous_clean counter** | `log_dangerous_clean()` в structured_logger.py, Prometheus-метрики |
+| **/metrics endpoint** | Prometheus text exposition format |
+| **Grafana dashboard** | 5 панелей: rate по категориям, тренд, total checks, gauge, rate over time |
+| **Alerting rules** | encoding/leetspeak >10% → Critical, role-play >30% → Warning |
+| **docker-compose** | Prometheus + Grafana ready-to-run |
 
-> 📊 **P4 порядок:**
-> 1. Production calibration (после P3 #1-#4, 2 недели shadow mode)
-> 2. Grafana мониторинг (после #1, alerting на encoding/leetspeak >10%)
-> 3. License compliance (параллельно, юридическое заключение)
->
-> ⚠️ **Без P4 production не будет:** калибровка на adversarial set не отражает реальный FPR, нет мониторинга DANGEROUS-clean rate, license compliance не проверена.
+**Запуск:**
+```bash
+docker-compose up -d prometheus grafana
+# Prometheus: http://localhost:9090
+# Grafana: http://localhost:3000 (admin/admin)
+# Dashboard: ArsGuard — DANGEROUS-CLEAN Monitoring
+```
+
+**Метрики:**
+- `guard_dangerous_clean_total{category="..."}` — количество dangerous-clean событий по категориям
+- `guard_checks_total{category="..."}` — общее количество проверок по категориям
+- Rate: `rate(guard_dangerous_clean_total[5m]) / rate(guard_checks_total[5m])` — доля пропущенных атак
 
 ### Компромисс: FPR vs Recall
 
