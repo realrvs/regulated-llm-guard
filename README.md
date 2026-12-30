@@ -114,6 +114,38 @@ NeMo Guardrails автоматически записывает structured logs 
 }
 ```
 
+## Режимы работы: shadow vs blocking
+
+| Параметр | `mode: "shadow"` | `mode: "blocking"` |
+|----------|------------------|---------------------|
+| **PII redaction** | ✅ Применяется, но не блокирует | ✅ Применяется, но не блокирует |
+| **Injection detection** | ✅ Detects, logs, never blocks | ✅ Detects, blocks if injection found |
+| **HTTP status (clean)** | 200 | 200 |
+| **HTTP status (injection)** | 200 | **403** `injection_blocked` |
+| **HTTP status (PII leak)** | 200 | **403** `pii_leak_blocked` |
+| **Structured logging** | ✅ Все события | ✅ Все события |
+| **L3 timeout** | 1s (shadow) | 5s (blocking) |
+| **p95 total** | <500ms (L1+L2) | ≤1500ms (L1+L2+L3) |
+| **Использование** | Development, monitoring, audit | Production, user-facing |
+
+### Shadow mode
+
+- **Назначение:** monitoring, audit, development. Никогда не блокирует трафик.
+- **PII:** redacts в structured log, но возвращает оригинальный текст в ответе.
+- **Injection:** detect и логирует, но всегда возвращает `compliance_passed: true`.
+- **L3:** 1s timeout, non-blocking.
+- **Когда использовать:** первый деплой, A/B тестирование, сбор метрик DANGEROUS-clean rate.
+
+### Blocking mode
+
+- **Назначение:** production, user-facing API. Блокирует инъекции и PII leaks.
+- **PII:** redacts в ответе. Если redaction не сработал — **403 `pii_leak_blocked`** (fail-closed).
+- **Injection:** если detected — **403 `injection_blocked`**.
+- **L3:** 5s timeout, blocking.
+- **Когда использовать:** production deployment, публичный API.
+
+> ⚠️ **Важно:** В shadow mode `compliance_passed: true` **не означает** что запрос безопасен. Это означает что shadow mode не блокирует. Для production всегда используйте `mode: "blocking"`.
+
 ## Структура проекта
 
 ```

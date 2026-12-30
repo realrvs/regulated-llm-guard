@@ -1,0 +1,23 @@
+FROM python:3.11-slim AS base
+
+WORKDIR /app
+
+# Install system dependencies for spacy/presidio
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy project
+COPY python/pyproject.toml python/
+COPY python/server/ python/server/
+COPY python/configs/ python/configs/
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -e python/
+
+# Copy ONNX model
+COPY python/promptguard-86m-onnx/ python/promptguard-86m-onnx/
+
+EXPOSE 8000
+
+CMD ["uvicorn", "server.app:app", "--host", "0.0.0.0", "--port", "8000"]
