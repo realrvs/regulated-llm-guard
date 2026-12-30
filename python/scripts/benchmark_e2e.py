@@ -147,8 +147,8 @@ def run_benchmark(output_dir: Path) -> dict:
         "",
         "## Detection",
         "",
-        f"| Metric | Value |",
-        f"|--------|-------|",
+        "| Metric | Value |",
+        "|--------|-------|",
         f"| FPR (normal) | {results['detection']['fpr_pct']} |",
         f"| Recall (injection) | {results['detection']['recall_pct']} |",
         f"| L3 trigger rate | {l3_pct} |",
@@ -188,7 +188,7 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     results = run_benchmark(args.output_dir)
 
-    print(f"\n=== Benchmark Results ===")
+    print("\n=== Benchmark Results ===")
     print(f"FPR: {results['detection']['fpr_pct']}")
     print(f"Recall: {results['detection']['recall_pct']}")
     print(f"L3 trigger rate: {results['cost_estimate']['l3_trigger_pct']}")
