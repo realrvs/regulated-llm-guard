@@ -439,12 +439,6 @@ pytest tests/ -v
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 | `test_p3_security_gates.py` | 16 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO |
 | `test_p4_monitoring.py` | 6 | P4 #60: dangerous_clean counter, Prometheus metrics, JSONL events |
-| `test_l3_trigger_analysis.py` | 3 | L3 trigger behavior on obfuscated attacks |
-| `test_l3_pii_redaction.py` | 19 | L3 PII redaction (152-FZ/GDPR) + encoded/fuzzy PII |
-| `test_l3_injection_resistance.py` | 7 | L3 prompt guard rails |
-| `test_normalization.py` | 19 | Normalization pipeline (ROT13/base64/hex/leet) |
-| `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
-| `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 
 ## Benchmark
 
@@ -734,13 +728,13 @@ pytest tests/ -v
 |---|--------|-----------|--------|
 | [#59](https://github.com/realrvs/regulated-llm-guard/issues/59) | Production calibration — 2 недели shadow mode сбора трафика | ⏳ Production | ⏳ Backlog |
 | [#60](https://github.com/realrvs/regulated-llm-guard/issues/60) | Grafana мониторинг DANGEROUS-clean rate по категориям | ⏳ Production | ✅ Закрыт |
-| [#61](https://github.com/realrvs/regulated-llm-guard/issues/61) | Юридическая проверка лицензий L2/L3 для regulated-домена | ⏳ Legal | ✅ Закрыт |
+| [#61](https://github.com/realrvs/regulated-llm-guard/issues/61) | License compliance analysis + legal review | ⏳ Legal | ✅ Analysis done / ⚠️ Legal review needed |
 | [#62](https://github.com/realrvs/regulated-llm-guard/issues/62) | Meta-issue: P4 Production Readiness | — | ⏳ Backlog |
 
 > 📊 **P4 реализовано (#60, #61):**
 > - **Grafana monitoring:** dangerous_clean counter, Prometheus metrics, alerting rules
 > - **License compliance:** [docs/license_compliance.md](docs/license_compliance.md) — полный анализ Meta Llama, GigaChat, Apache 2.0, MIT
-> - **Блокеры:** L2 AUP требует юридической проверки (не блокирует deployment)
+> - **⚠️ Блокер:** L2 AUP (Meta Llama) требует юридической проверки для госсектора
 >
 > 📊 **P4 порядок:**
 > 1. ~~Grafana monitoring~~ ✅ Закрыт
@@ -949,12 +943,13 @@ L1 (regex) → L2-EN (Prompt Guard 2) + L2-RU (ArsGuard) параллельно 
 | **L3 latency** | 300–1500ms (GigaChat), timeout 5s |
 | **L3 trigger rate** | ~30–55% (зависит от категории атаки) |
 | **Стоимость L3** | Зависит от API-провайдера (GigaChat/OpenAI) |
-| **Fallback на timeout** | **Fail-open:** при timeout → используется L2 result (не блокирует) |
+| **Fallback на timeout** | **Fail-closed в blocking mode**, fail-open в shadow mode |
 | **Graceful degradation** | При недоступности API → L1+L2 only |
 
-> ⚠️ **Fail-open vs Fail-closed:** при timeout L3 использует L2 result.
-> Это **fail-open относительно L3** (L2 мог пропустить injection).
-> Для production: настройте timeout ≤3s и мониторьте L3 timeout rate.
+> ⚠️ **Fail-open vs Fail-closed:**
+> - **Blocking mode:** L3 timeout/error → `blocked=True` (fail-closed, 403)
+> - **Shadow mode:** L3 timeout/error → L2 result (fail-open, observe-only)
+> - Для production: настройте timeout ≤3s и мониторьте L3 timeout rate
 
 > ⚠️ L3 — внешний API. Для regulated-домена: data residency, cost, latency.
 > L3 активируется только для uncertain cases (score 0.01–0.05).
