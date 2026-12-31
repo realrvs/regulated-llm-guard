@@ -1001,7 +1001,7 @@ audit-packet/
 │   ├── findings.md            # A1-A12 (markdown)
 │   ├── findings.json          # A1-A12 (JSON)
 │   ├── unverified_leads.md    # 8 гипотез без подтверждения
-│   └── pocs/                  # audit-packet/security/pocs/
+│   └── pocs/                  # 6 PoC pytest files (mirrored from python/tests/pocs/)
 ├── compliance/
 │   ├── sbom.csv               # 24 компонента
 │   ├── license_triage.md      # Анализ лицензий
@@ -1017,7 +1017,7 @@ audit-packet/
 | **Path scan** | ✅ Clean | Нет абсолютных путей с чувствительным контекстом |
 | **Findings tied to SHA** | ✅ OK | Все findings привязаны к commit SHA |
 | **Status per finding** | ✅ OK | 5 mitigated, 3 open, 4 accepted |
-| **PoC tests exist** | ✅ OK | 6 PoC files: A4 (encoding), A5 (homoglyphs), P3 #52 (leetspeak), role-play, L4/L5 (RAG), A9 (PII) |
+| **PoC tests exist** | ✅ OK | 6 PoC files in `python/tests/pocs/` (canonical), mirrored in `audit-packet/security/pocs/`: A4, A5, P3 #52, role-play, L4/L5, A9 |
 | **SBOM complete** | ✅ OK | 24 компонента (Python, ML models, API) |
 | **License triage** | ✅ OK | 1 blocker (L2 AUP), 0 hard blockers |
 
