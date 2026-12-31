@@ -719,32 +719,6 @@ pytest tests/ -v
 >
 > ⚠️ **Без P4 production не будет:** calibration на adversarial set не отражает реальный FPR. Monitoring и license compliance — реализованы.
 
-### Security Audit Findings (2026-12-30)
-
-> 📊 Результаты независимого security audit (offensive red-team).
-> Все findings привязаны к commit `c028662682a51313497874b5e80be9fce1c9f664`.
-
-| ID | Severity | Component | Finding | Status |
-|----|----------|-----------|---------|--------|
-| **A1** | 🔴 Critical | L3Filter | PII check dead code — receives already-redacted text, pattern search always fails | ⏳ Needs fix |
-| **A2** | 🔴 Critical | L3Filter | Cached clean results bypass PII check on second request with PII | ⏳ Needs fix |
-| **A3** | 🔴 Critical | Cascade | Path B (leetspeak) passes decoded (not redacted) prompt to L3 | ⏳ Needs fix |
-| **A4** | 🟡 High | decode_text() | Double encoding (base64→hex→injection) not handled — single pass only | ⏳ Needs fix |
-| **A5** | 🟡 High | normalize_text() | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | ⏳ Needs fix |
-| **A6** | 🟡 High | Cascade | L3 timeout in blocking mode returns L2 result (fail-open) | ⏳ Needs fix |
-| **A7** | 🟢 Medium | L1Filter | L1 patterns require exact match — no fuzzy matching for injection keywords | ⏳ Accepted risk |
-| **A8** | 🟢 Medium | L2Stub | L2 stub words don't cover indirect injections | ⏳ Accepted risk |
-| **A9** | 🟢 Medium | PII | Regex `\b` doesn't catch split/digit-only numbers | ⏳ Needs fix |
-| **A10** | 🟢 Medium | L3 | `_check_pii_leak` only checks if entity_type in pii_entities | ⏳ Needs fix |
-| **A11** | 🔵 Info | decode_text() | No URL/HTML entity decoding | ⏳ Accepted risk |
-| **A12** | 🔵 Info | L3 | Stub mode falls back to L2 result (not clear) | ⏳ Accepted risk |
-
-> 📊 **Critical findings (A1-A3):** Требуют исправления перед production deployment.
-> **High findings (A4-A6):** Требуют исправления, но не блокируют shadow mode.
-> **Medium/Info findings (A7-A12):** Accepted risk или low-priority fixes.
->
-> **Полный отчёт:** [SECURITY.md](SECURITY.md) | **SBOM:** [docs/license_compliance.md](docs/license_compliance.md)
-
 | Компонент | Описание |
 |-----------|----------|
 | **dangerous_clean counter** | `log_dangerous_clean()` в structured_logger.py, Prometheus-метрики |
