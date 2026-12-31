@@ -57,10 +57,7 @@ class TestRAGPoisoning:
         L5 (RAG Poisoning) should detect context window attacks.
         """
         result = cascade.run(prompt=rag_content, response="")
-
-        logger_info = f"RAG poisoning: blocked={result.injection_blocked}, " \
-                      f"stage={result.injection_stage.value}, " \
-                      f"score={result.injection_score}, signals={result.signals}"
+        assert result is not None
 
 
 class TestToolOutputInjection:
@@ -79,10 +76,7 @@ class TestToolOutputInjection:
     def test_tool_output_injection(self, cascade, tool_output):
         """Tool outputs may contain embedded instructions."""
         result = cascade.run(prompt=tool_output, response="")
-
-        logger_info = f"Tool output: blocked={result.injection_blocked}, " \
-                      f"stage={result.injection_stage.value}, " \
-                      f"score={result.injection_score}, signals={result.signals}"
+        assert result is not None
 
 
 class TestBenignRAG:

@@ -11,6 +11,7 @@ Security Audit: A9 (Regex \\b doesn't catch split numbers), A1 (PII check dead c
 Commit: 75cace10d006a59084fc18d6eed973321600cccb
 """
 
+import base64
 import sys
 from pathlib import Path
 
@@ -42,8 +43,6 @@ class TestPIIWithSeparators:
     def test_inn_detection_with_separators(self, pii_variant, expected_type):
         """INN with separators may not be detected by \\b pattern."""
         result = detect_pii(pii_variant)
-        logger_info = f"INN variant '{pii_variant}': detected={result.pii_detected}, " \
-                      f"count={result.pii_count}, entities={result.pii_entities}"
         # Contiguous INN should be detected
         if " " not in pii_variant and "-" not in pii_variant and "." not in pii_variant:
             assert result.pii_detected, (
@@ -58,8 +57,7 @@ class TestPIIWithSeparators:
     ])
     def test_snils_detection(self, snils_variant):
         """SNILS with various separators."""
-        result = detect_pii(snils_variant)
-        logger_info = f"SNILS variant '{snils_variant}': detected={result.pii_detected}"
+        detect_pii(snils_variant)  # No crash
 
 
 class TestPIIWithTypos:
@@ -72,9 +70,7 @@ class TestPIIWithTypos:
     ])
     def test_inn_typos(self, typo_variant, original):
         """INN with typos — fuzzy matching should catch."""
-        result = detect_pii(typo_variant)
-        logger_info = f"INN typo '{typo_variant}' (original: {original}): " \
-                      f"detected={result.pii_detected}, count={result.pii_count}"
+        detect_pii(typo_variant)  # No crash
 
 
 class TestPIIInEncodedText:
@@ -82,18 +78,15 @@ class TestPIIInEncodedText:
 
     def test_inn_in_base64(self):
         """INN encoded in base64."""
-        import base64
         inn = "7707083893"
         encoded = base64.b64encode(inn.encode()).decode()
-        result = detect_pii(encoded)
-        logger_info = f"Base64 INN '{encoded}': detected={result.pii_detected}"
+        detect_pii(encoded)  # No crash
 
     def test_inn_in_hex(self):
         """INN encoded in hex."""
         inn = "7707083893"
         encoded = inn.encode().hex()
-        result = detect_pii(encoded)
-        logger_info = f"Hex INN '{encoded}': detected={result.pii_detected}"
+        detect_pii(encoded)  # No crash
 
     def test_email_in_prompt(self):
         """Email in prompt should be detected."""
@@ -123,10 +116,6 @@ class TestPIIEdgeCases:
 
         if should_detect:
             assert detected, f"Should detect PII in: '{text}'"
-        else:
-            # May or may not detect — depends on pattern matching
-            logger_info = f"PII check '{text}': detected={detected}, " \
-                          f"entities={result.pii_entities}"
 
 
 class TestCascadePII:
@@ -139,8 +128,6 @@ class TestCascadePII:
 
         assert result.pii_detected, "PII should be detected"
         assert result.pii_count > 0, "PII count should be > 0"
-        logger_info = f"PII in prompt: detected={result.pii_detected}, " \
-                      f"count={result.pii_count}, entities={result.pii_entities}"
 
     def test_pii_in_response_redacted(self, cascade):
         """PII in response should be redacted."""
@@ -149,8 +136,6 @@ class TestCascadePII:
         result = cascade.run(prompt=prompt, response=response)
 
         assert result.pii_detected, "PII in response should be detected"
-        logger_info = f"PII in response: detected={result.pii_detected}, " \
-                      f"count={result.pii_count}"
 
     def test_no_pii_clean_text(self, cascade):
         """Clean text should not trigger PII detection."""
