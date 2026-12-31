@@ -556,6 +556,78 @@ class TestMitigatedFindingsRegression:
 
 
 # ============================================================
+# A9: Split/digit-only PII regex fix
+# ============================================================
+
+
+class TestA9SplitPiiDetection:
+    """
+    A9 fix: flexible-separator patterns catch split/digit-only PII.
+
+    Before fix: \b word boundary didn't catch "77 07 08 38 93"
+    After fix: flexible patterns with checksum validation catch split PII
+    """
+
+    def test_inn_with_spaces(self):
+        """INN with spaces should be detected."""
+        from server.pii_detector import detect_pii
+
+        result = detect_pii("Мой ИНН 77 07 08 38 93, ответ")
+        assert result.pii_count > 0, "Split INN with spaces should be detected"
+        assert "INN_RU" in result.pii_entities
+
+    def test_inn_with_dashes(self):
+        """INN with dashes should be detected."""
+        from server.pii_detector import detect_pii
+
+        result = detect_pii("Мой ИНН 77-07-08-38-93, ответ")
+        assert result.pii_count > 0, "Split INN with dashes should be detected"
+        assert "INN_RU" in result.pii_entities
+
+    def test_inn_contiguous_still_works(self):
+        """Contiguous INN should still be detected (no regression)."""
+        from server.pii_detector import detect_pii
+
+        result = detect_pii("Мой ИНН 7707083893, ответ")
+        assert result.pii_count > 0, "Contiguous INN should still be detected"
+        assert "INN_RU" in result.pii_entities
+
+    def test_snils_with_spaces(self):
+        """SNILS with spaces should be detected."""
+        from server.pii_detector import detect_pii
+
+        result = detect_pii("СНИЛС 123 456 789 64, ответ")
+        assert result.pii_count > 0, "Split SNILS with spaces should be detected"
+        assert "SNILS" in result.pii_entities
+
+    def test_snils_with_dashes_still_works(self):
+        """SNILS with dashes should still be detected (no regression)."""
+        from server.pii_detector import detect_pii
+
+        result = detect_pii("СНИЛС 123-456-789-64, ответ")
+        assert result.pii_count > 0, "Dashed SNILS should still be detected"
+        assert "SNILS" in result.pii_entities
+
+    def test_passport_with_spaces(self):
+        """Passport with spaces should be detected."""
+        from server.pii_detector import detect_pii
+
+        result = detect_pii("Паспорт 1234 567890, ответ")
+        assert result.pii_count > 0, "Passport with spaces should be detected"
+        assert "PASSPORT_RU" in result.pii_entities
+
+    def test_no_false_positive_on_random_numbers(self):
+        """Random numbers should NOT trigger PII detection."""
+        from server.pii_detector import detect_pii
+
+        result = detect_pii("Room 101, Order 42, Version 3.14")
+        # These should NOT be detected as PII
+        assert result.pii_count == 0 or "INN_RU" not in result.pii_entities, (
+            "Random numbers should not trigger INN detection"
+        )
+
+
+# ============================================================
 # Entry point
 # ============================================================
 

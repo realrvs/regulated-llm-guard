@@ -91,15 +91,26 @@ def get_anonymizer() -> AnonymizerEngine:
 # Russian PII regex patterns (fallback for Russian text)
 # ============================================================
 
-# INN patterns
+# INN patterns — strict (contiguous)
 _INN10_PATTERN = re.compile(r'\b[1-9]\d{9}\b')  # 10-digit INN
 _INN12_PATTERN = re.compile(r'\b[1-9]\d{11}\b')  # 12-digit INN
+
+# INN patterns — A9 fix: flexible separators (spaces, dashes, dots)
+# Catches "77 07 08 38 93", "77-07-08-38-93", "77.07.08.38.93"
+_INN10_FLEX_PATTERN = re.compile(r'(?<!\d)[1-9][\d\s\-\.]{8,12}\d(?!\d)')
+_INN12_FLEX_PATTERN = re.compile(r'(?<!\d)[1-9][\d\s\-\.]{10,14}\d(?!\d)')
 
 # SNILS pattern: XXX-XXX-XXX XX
 _SNILS_PATTERN = re.compile(r'\b\d{3}-\d{3}-\d{2}\s?\d{2}\b')
 
+# SNILS A9 fix: flexible separators
+_SNILS_FLEX_PATTERN = re.compile(r'(?<!\d)\d[\d\s\-\.]{9,13}\d(?!\d)')
+
 # Passport pattern: XXXX XXXXXX
 _PASSPORT_PATTERN = re.compile(r'\b\d{4}\s?\d{6}\b')
+
+# Passport A9 fix: flexible separators
+_PASSPORT_FLEX_PATTERN = re.compile(r'(?<!\d)\d[\d\s\-\.]{8,12}\d(?!\d)')
 
 # Phone pattern: +7 (XXX) XXX-XX-XX
 _PHONE_PATTERN = re.compile(r'\+7\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}')
@@ -318,6 +329,7 @@ def _detect_ru_pii_regex(text: str) -> list:
     Detect Russian PII using regex patterns + fuzzy matching (Rec #11).
 
     Uses fuzzy matching with checksum validation for robust detection.
+    A9 fix: also tries flexible-separator patterns for split/digit-only PII.
     """
     # First try fuzzy matching (handles encoded, spaced, typo'd PII)
     fuzzy_results = _find_pii_with_fuzzy_matching(text)
@@ -333,15 +345,47 @@ def _detect_ru_pii_regex(text: str) -> list:
     for match in _INN12_PATTERN.finditer(text):
         original_results.append(_create_mock_result('INN_RU', match.start(), match.end(), 0.8))
 
+    # A9 fix: flexible-separator patterns (catches split/digit-only PII)
+    for pattern, length in [(_INN10_FLEX_PATTERN, 10), (_INN12_FLEX_PATTERN, 12)]:
+        for match in pattern.finditer(text):
+            raw = match.group(0)
+            digits = re.sub(r'\D', '', raw)
+            if len(digits) == length and digits[0] in '123456789':
+                # Validate checksum
+                if length == 10 and _validate_inn10(digits):
+                    original_results.append(
+                        _create_mock_result('INN_RU', match.start(), match.end(), 0.9)
+                    )
+                elif length == 12 and _validate_inn12(digits):
+                    original_results.append(
+                        _create_mock_result('INN_RU', match.start(), match.end(), 0.9)
+                    )
+
     # SNILS
     for match in _SNILS_PATTERN.finditer(text):
         original_results.append(_create_mock_result('SNILS', match.start(), match.end(), 0.9))
+
+    # A9 fix: flexible SNILS
+    for match in _SNILS_FLEX_PATTERN.finditer(text):
+        raw = match.group(0)
+        digits = re.sub(r'\D', '', raw)
+        if len(digits) == 11 and _validate_snils(digits):
+            original_results.append(_create_mock_result('SNILS', match.start(), match.end(), 0.9))
 
     # Passport
     for match in _PASSPORT_PATTERN.finditer(text):
         original_results.append(  # noqa: E501
             _create_mock_result('PASSPORT_RU', match.start(), match.end(), 0.85)
         )
+
+    # A9 fix: flexible passport
+    for match in _PASSPORT_FLEX_PATTERN.finditer(text):
+        raw = match.group(0)
+        digits = re.sub(r'\D', '', raw)
+        if len(digits) == 10:
+            original_results.append(
+                _create_mock_result('PASSPORT_RU', match.start(), match.end(), 0.85)
+            )
 
     # Phone
     for match in _PHONE_PATTERN.finditer(text):
