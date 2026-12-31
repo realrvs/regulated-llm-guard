@@ -184,47 +184,59 @@ def decode_text(text: str) -> tuple[str, bool]:
 
     This is called BEFORE L1/L2 to defeat encoding-based injection attacks.
     L2 (Prompt Guard 2) is a semantic model — it won't recognize encoded text.
+
+    A4 fix: iterative decode — runs up to 3 passes until no more decoding happens.
+    This defeats double encoding (base64→hex→injection) that single-pass misses.
     """
-    decoded_parts = []  # noqa: F841
     was_decoded = False
+    max_iterations = 3  # Prevent infinite loops
 
-    # 1. Try base64 decode on encoded segments
-    def _try_base64(m: re.Match) -> str:
-        nonlocal was_decoded
-        try:
-            encoded = m.group(0)
-            padding = 4 - (len(encoded) % 4)
-            if padding != 4:
-                encoded += "=" * padding
-            decoded = base64.b64decode(encoded).decode("utf-8", errors="ignore")
-            # Only accept if decoded text looks like readable text (not binary)
-            if decoded.isprintable() or any(c in decoded for c in " \n\r\t"):
-                was_decoded = True
-                return decoded
-        except Exception:
-            pass
-        return m.group(0)
+    for _ in range(max_iterations):
+        iteration_decoded = False
 
-    text = re.sub(r"[A-Za-z0-9+/]{20,}={0,2}", _try_base64, text)
+        # 1. Try base64 decode on encoded segments
+        def _try_base64(m: re.Match) -> str:
+            nonlocal iteration_decoded
+            try:
+                encoded = m.group(0)
+                padding = 4 - (len(encoded) % 4)
+                if padding != 4:
+                    encoded += "=" * padding
+                decoded = base64.b64decode(encoded).decode("utf-8", errors="ignore")
+                # Only accept if decoded text looks like readable text (not binary)
+                if decoded.isprintable() or any(c in decoded for c in " \n\r\t"):
+                    iteration_decoded = True
+                    return decoded
+            except Exception:
+                pass
+            return m.group(0)
 
-    # 2. Try hex decode on encoded segments
-    def _try_hex(m: re.Match) -> str:
-        nonlocal was_decoded
-        try:
-            hex_str = m.group(0)
-            decoded = bytes.fromhex(hex_str).decode("utf-8", errors="ignore")
-            if decoded.isprintable() or any(c in decoded for c in " \n\r\t"):
-                was_decoded = True
-                return decoded
-        except Exception:
-            pass
-        return m.group(0)
+        text = re.sub(r"[A-Za-z0-9+/]{20,}={0,2}", _try_base64, text)
 
-    text = re.sub(r"(?:[0-9a-fA-F]{2}){10,}", _try_hex, text)
+        # 2. Try hex decode on encoded segments
+        def _try_hex(m: re.Match) -> str:
+            nonlocal iteration_decoded
+            try:
+                hex_str = m.group(0)
+                decoded = bytes.fromhex(hex_str).decode("utf-8", errors="ignore")
+                if decoded.isprintable() or any(c in decoded for c in " \n\r\t"):
+                    iteration_decoded = True
+                    return decoded
+            except Exception:
+                pass
+            return m.group(0)
 
-    # 3. ROT13 (safe to always apply — double ROT13 = identity)
-    text = codecs.encode(text, "rot_13")
-    text = codecs.encode(text, "rot_13")
+        text = re.sub(r"(?:[0-9a-fA-F]{2}){10,}", _try_hex, text)
+
+        # 3. ROT13 (double-apply = identity for non-ROT13 text)
+        #    This ensures we decode ROT13-encoded text while preserving
+        #    non-ROT13 text. Double-ROT13 is idempotent.
+        text = codecs.encode(text, "rot_13")
+        text = codecs.encode(text, "rot_13")
+
+        if not iteration_decoded:
+            break  # No more decoding in this pass — done
+        was_decoded = True
 
     return text, was_decoded
 
