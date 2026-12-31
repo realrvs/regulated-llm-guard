@@ -100,20 +100,20 @@ We take security seriously. If you discover a security vulnerability, please rep
 
 #### ✅ Mitigated Findings
 
-| ID | Severity | Finding | Fix | Commit |
-|----|----------|---------|-----|--------|
-| **A1** | 🔴 Critical | L3 PII check dead code | 2 strategies: pattern search + redaction count validation | `36aaa01` |
-| **A2** | 🔴 Critical | Cached clean results bypass PII | PII check BEFORE cache lookup; cache key includes `pii_count` | `36aaa01` |
-| **A3** | 🔴 Critical | Path B (leetspeak) passes decoded prompt | Path B uses `redacted_prompt` instead of `decoded_prompt` | `36aaa01` |
-| **A6** | 🟡 High | L3 timeout fail-open in blocking mode | Fail-closed: `blocked=True` in blocking mode, fail-open only in shadow | `36aaa01` |
-| **A10** | 🟢 Medium | `_check_pii_leak` only checks `entity_type in pii_entities` | Now checks ALL PII patterns regardless of `pii_entities` | `36aaa01` |
+| ID | Severity | Finding | Fix | Commit | Regression Test |
+|----|----------|---------|-----|--------|-----------------|
+| **A1** | 🔴 Critical | L3 PII check dead code | 2 strategies: pattern search + redaction count validation | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a1_*` |
+| **A2** | 🔴 Critical | Cached clean results bypass PII | PII check BEFORE cache lookup; cache key includes `pii_count` | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a2_*` |
+| **A3** | 🔴 Critical | Path B (leetspeak) passes decoded prompt | Path B uses `redacted_prompt` instead of `decoded_prompt` | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a3_*` |
+| **A6** | 🟡 High | L3 timeout fail-open in blocking mode | Fail-closed: `blocked=True` in blocking mode, fail-open only in shadow | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a6_*` |
+| **A10** | 🟢 Medium | `_check_pii_leak` only checks `entity_type in pii_entities` | Now checks ALL PII patterns regardless of `pii_entities` | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a10_*` |
 
 #### ⏳ Open Findings (Need Fix)
 
 | ID | Severity | Finding | Impact |
 |----|----------|---------|--------|
 | **A4** | 🟡 High | Double encoding (base64→hex→injection) not handled — single pass only | Injection bypass |
-| **A5** | 🟡 High | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | Injection bypass | See [Known Limitations → Homoglyphs](#homoglyphs) |
+| **A5** | 🟡 High | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | Injection bypass | See [Known Limitations → Homoglyphs](#homoglyphs) · [PoC: test_homoglyph_bypass.py](#poc-tests) |
 | **A9** | 🟡 High (🔴 Critical for 152-FZ/GDPR) | Regex `\b` doesn't catch split/digit-only PII numbers | PII leakage |
 
 #### ⚠️ Accepted Risks
@@ -144,8 +144,9 @@ We take security seriously. If you discover a security vulnerability, please rep
 
 ### PoC Tests
 
-5 PoC pytest files in `audit-packet/security/pocs/`:
+6 PoC pytest files in `audit-packet/security/pocs/` and `python/tests/pocs/`:
 - `test_multi_layer_encoding.py` — A4 double encoding
+- `test_homoglyph_bypass.py` — A5 homoglyphs (Cyrillic → Latin)
 - `test_leetspeak_translit.py` — P3 #52 leetspeak limitation
 - `test_roleplay_multiturn.py` — DANGEROUS-clean role-play
 - `test_rag_poisoning.py` — L4/L5 tool output / RAG poisoning
