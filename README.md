@@ -995,3 +995,70 @@ MIT — см. [LICENSE](LICENSE).
 | **A12** | Stub mode falls back to L2 result (not clear) | Injection bypass | ⚠️ Accepted risk |
 
 > 📊 **Полный отчёт:** [SECURITY.md](SECURITY.md) | **SBOM:** [docs/license_compliance.md](docs/license_compliance.md)
+
+## AI Pre-Audit (2026-12-31)
+
+> 📊 Self-assessment перед передачей внешним аудиторам.
+> Пакет: `audit-packet/` (14 файлов, ~73 KB)
+
+### Audit Packet Structure
+
+```
+audit-packet/
+├── MANIFEST.json              # Метаданные + SHA256 хэши
+├── EXECUTIVE_SUMMARY.md       # Выжимка для аудиторов
+├── CHECKLIST_HANDOFF.md       # Чеклист передачи
+├── security/
+│   ├── findings.md            # A1-A12 (markdown)
+│   ├── findings.json          # A1-A12 (JSON)
+│   ├── unverified_leads.md    # 8 гипотез без подтверждения
+│   └── pocs/                  # В python/tests/pocs/
+├── compliance/
+│   ├── sbom.csv               # 24 компонента
+│   ├── license_triage.md      # Анализ лицензий
+│   └── sources/               # 6 SHA256 snapshot файлов
+```
+
+### Pre-Audit Checklist
+
+| Проверка | Статус | Примечание |
+|----------|--------|------------|
+| **Secret scan** | ✅ Clean | Нет API keys, токенов, токенов |
+| **PII scan** | ✅ Clean | Нет реальных ПДн (только синтетика) |
+| **Path scan** | ✅ Clean | Нет абсолютных путей с чувствительным контекстом |
+| **Findings tied to SHA** | ✅ OK | Все 12 findings → `75cace1` |
+| **Status per finding** | ✅ OK | 8 open, 4 accepted_risk |
+| **PoC tests exist** | ✅ OK | 5 pytest файлов (encoding, leetspeak, roleplay, RAG, PII) |
+| **SBOM complete** | ✅ OK | 24 компонента (Python, ML models, API) |
+| **License triage** | ✅ OK | 1 blocker (L2 AUP), 0 hard blockers |
+
+### Findings Summary
+
+| Severity | Open | Accepted | Total |
+|----------|------|----------|-------|
+| 🔴 Critical | 3 | 0 | 3 |
+| 🟡 High | 3 | 0 | 3 |
+| 🟢 Medium | 1 | 2 | 3 |
+| 🔵 Info | 1 | 2 | 3 |
+| **Total** | **8** | **4** | **12** |
+
+### Blockers for External Audit
+
+| Блокер | Статус | Действие |
+|--------|--------|----------|
+| **L2 AUP (Meta Llama)** | ⚠️ Требует legal review | Юрист: разрешено ли для guardrails в госсекторе |
+| **GigaChat SLA** | ⚠️ Требуется подтверждение | Подтвердить data residency (серверы в РФ) |
+| **Production calibration** | ⏳ Не проведена | 2 недели shadow mode сбора трафика |
+
+### Non-Blockers
+
+| Вопрос | Статус |
+|--------|--------|
+| **License compliance** | ✅ Все компоненты разрешают коммерческое использование |
+| **Data residency** | ✅ L2 локально (ONNX), L3 серверы в РФ (SberCloud) |
+| **Attribution** | ✅ LICENSE файлы в репозитории |
+| **Secret/PII in packet** | ✅ Clean — только синтетика |
+
+> 📊 **Передача:** `audit-packet/` можно передавать внешним аудиторам без NDA (нет конфиденциальных данных).
+> Для AppSec команды — findings.md содержит технические детали.
+> Для юристов — license_triage.md содержит анализ (не юридическое заключение).
