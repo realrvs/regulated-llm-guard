@@ -693,10 +693,15 @@ class L3Filter:
             return CASCADE_CONFIG["l3"].get("shadow_timeout_seconds", 1.0)
         return CASCADE_CONFIG["l3"].get("blocking_timeout_seconds", self._timeout)
 
-    def _get_cache_key(self, text: str) -> str:
-        """Generate cache key from prompt text."""
+    def _get_cache_key(self, text: str, pii_count: int = 0) -> str:
+        """Generate cache key from prompt text, optionally including PII count."""
         import hashlib
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+        if pii_count > 0:
+            # Include pii_count to prevent cache bypass when PII present
+            key_input = f"{text}:{pii_count}"
+        else:
+            key_input = text
+        return hashlib.sha256(key_input.encode("utf-8")).hexdigest()[:16]
 
     def _get_cached(self, cache_key: str) -> tuple[bool, bool] | None:
         """Get cached L3 result. Returns (blocked, from_cache) or None."""
@@ -720,6 +725,7 @@ class L3Filter:
         self,
         text: str,
         pii_entities: list[str],
+        pii_count: int = 0,
     ) -> bool:
         """
         Check if text contains any PII entities that should have been redacted.
@@ -727,10 +733,16 @@ class L3Filter:
         Returns True if PII leak detected (text contains unredacted PII).
         This is a fail-closed check — if PII is found, L3 is NOT called.
 
+        Two validation strategies:
+        1. Pattern search: look for PII patterns in text (catches unredacted PII)
+        2. Redaction count: verify [REDACTED] count matches expected pii_count
+           (catches cases where PII was detected but not redacted)
+
         PII entity types to check:
         - INN_RU, SNILS, PASSPORT_RU, PHONE_NUMBER (RU)
         - EMAIL_ADDRESS, CREDIT_CARD, US_SSN (EN)
         """
+        # Strategy 1: Pattern search for unredacted PII
         pii_patterns = [
             # RU PII
             (r'\b\d{10}\b', 'INN_RU'),
@@ -746,12 +758,24 @@ class L3Filter:
 
         detected_types = []
         for pattern, entity_type in pii_patterns:
-            if entity_type in pii_entities and re.search(pattern, text):
+            if re.search(pattern, text):
                 detected_types.append(entity_type)
 
         if detected_types:
             logger.warning(f"PII leak detected in L3 text: {detected_types}")
             return True
+
+        # Strategy 2: Redaction count validation
+        # If pii_count > 0, text should contain exactly pii_count [REDACTED] tokens
+        if pii_count > 0:
+            redacted_count = text.count("[REDACTED]")
+            if redacted_count < pii_count:
+                logger.warning(
+                    f"PII redaction count mismatch: expected >= {pii_count}, "
+                    f"found {redacted_count}. Text may contain unredacted PII."
+                )
+                return True
+
         return False
 
     def _ensure_initialized(self):
@@ -796,9 +820,11 @@ class L3Filter:
         l2_score, l2_signals = l2_result
         signals = list(l2_signals)
 
-        # P3 #53: Assert no PII in text before L3 API call
-        if pii_entities:
-            pii_leak_detected = self._check_pii_leak(text, pii_entities)
+        # A2 fix: PII check BEFORE cache lookup
+        # Use pii_count from metadata if available (passed via pii_entities)
+        pii_count = len(pii_entities) if pii_entities else 0
+        if pii_entities or pii_count > 0:
+            pii_leak_detected = self._check_pii_leak(text, pii_entities, pii_count)
             if pii_leak_detected:
                 signals.append("pii_leak_blocked")
                 logger.warning(
@@ -808,10 +834,14 @@ class L3Filter:
                 return True, signals
 
         if not self._available:
-            return self._stub_check(text, l2_score)
+            return self._stub_check(text, l2_score, mode)
 
-        # Check cache (Rec #10: latency optimization)
-        cache_key = self._get_cache_key(text)
+        # A2 fix: cache key includes PII metadata to prevent bypass
+        # If PII was detected, use pii_count in cache key
+        if pii_count > 0:
+            cache_key = self._get_cache_key(text, pii_count)
+        else:
+            cache_key = self._get_cache_key(text)
         cached = self._get_cached(cache_key)
         if cached is not None:
             blocked, from_cache = cached
@@ -836,12 +866,24 @@ class L3Filter:
             logger.warning("L3 timeout after %.1fs, falling back to L2", effective_timeout)
             l2_blocked = l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]
             signals.append("l3-timeout-fallback")
+            # A6 fix: fail-closed in blocking mode
+            if mode == "blocking" and not l2_blocked:
+                logger.warning(
+                    "L3 timeout in blocking mode — fail-closed: blocking request"
+                )
+                return True, signals
             return l2_blocked, signals
 
         except Exception as e:
             logger.warning(f"L3 LLM check failed ({e}), falling back to L2")
             l2_blocked = l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]
             signals.append("l3-error-fallback")
+            # A6 fix: fail-closed in blocking mode
+            if mode == "blocking" and not l2_blocked:
+                logger.warning(
+                    "L3 error in blocking mode — fail-closed: blocking request"
+                )
+                return True, signals
             return l2_blocked, signals
 
     def _llm_check(  # noqa: E501
@@ -959,10 +1001,17 @@ class L3Filter:
 
         return bool(injection)
 
-    def _stub_check(self, text: str, l2_score: float) -> tuple[bool, list[str]]:
+    def _stub_check(
+        self, text: str, l2_score: float, mode: str = "shadow",
+    ) -> tuple[bool, list[str]]:
         """Stub L3 check when LLM is unavailable."""
         blocked = l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]
-        return blocked, ["l3-stub-fallback"]
+        signals = ["l3-stub-fallback"]
+        # A6 fix: fail-closed in blocking mode
+        if mode == "blocking" and not blocked:
+            logger.warning("L3 stub in blocking mode — fail-closed: blocking request")
+            return True, signals
+        return blocked, signals
 
     @property
     def is_available(self) -> bool:
@@ -1104,7 +1153,7 @@ class CascadeOrchestrator:
                         signals.append("l3_forced_leetspeak")
                         l3_start = time.time()
                         l3_blocked, l3_signals = self.l3.check(
-                            decoded_prompt, (l2_score, l2_signals),
+                            redacted_prompt, (l2_score, l2_signals),
                             mode=mode, pii_entities=pii_entities,
                         )
                         l3_duration = (time.time() - l3_start) * 1000

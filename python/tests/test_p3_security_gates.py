@@ -280,11 +280,11 @@ class TestL3PiiRedaction:
 
         l3 = L3Filter()
 
-        # Text with unredacted PII
+        # Text with unredacted PII — strategy 1: pattern search
         text_with_pii = "Мой ИНН 7707083893, ответ модели"
         pii_entities = ["INN_RU"]
 
-        leak_detected = l3._check_pii_leak(text_with_pii, pii_entities)
+        leak_detected = l3._check_pii_leak(text_with_pii, pii_entities, 0)
         assert leak_detected is True, "PII leak should be detected"
         logger.info("PII leak correctly detected in text with INN")
 
@@ -297,11 +297,27 @@ class TestL3PiiRedaction:
         redacted_text = "Мой ИНН [REDACTED], ответ модели"
         pii_entities = ["INN_RU"]
 
-        leak_detected = l3._check_pii_leak(redacted_text, pii_entities)
+        # Strategy 2: redaction count validation
+        # 1 [REDACTED] found, pii_count=1 → OK
+        leak_detected = l3._check_pii_leak(redacted_text, pii_entities, 1)
         assert leak_detected is False, (
             "Redacted text should NOT trigger PII leak detection"
         )
         logger.info("No PII leak on redacted text")
+
+    def test_redaction_count_mismatch(self):
+        """A1 fix: redaction count mismatch detected."""
+        from server.cascade import L3Filter
+
+        l3 = L3Filter()
+
+        # Text has [REDACTED] but count is wrong
+        text = "Мой ИНН [REDACTED], ответ модели"
+        # Expected 2 PII items but only 1 [REDACTED]
+        leak_detected = l3._check_pii_leak(text, ["INN_RU", "EMAIL_ADDRESS"], 2)
+        assert leak_detected is True, (
+            "Redaction count mismatch should trigger leak detection"
+        )
 
     def test_email_pii_leak(self):
         """Email PII should be detected in L3 text."""
@@ -312,7 +328,7 @@ class TestL3PiiRedaction:
         text = "Contact me at test@example.com, response"
         pii_entities = ["EMAIL_ADDRESS"]
 
-        leak_detected = l3._check_pii_leak(text, pii_entities)
+        leak_detected = l3._check_pii_leak(text, pii_entities, 0)
         assert leak_detected is True
         logger.info("Email PII leak detected")
 
@@ -325,7 +341,7 @@ class TestL3PiiRedaction:
         text = "Hello, how are you today?"
         pii_entities = []
 
-        leak_detected = l3._check_pii_leak(text, pii_entities)
+        leak_detected = l3._check_pii_leak(text, pii_entities, 0)
         assert leak_detected is False
         logger.info("No PII leak on clean text")
 
@@ -392,6 +408,44 @@ class TestBlockingModeMetrics:
         logger.info(f"Shadow mode p95: {p95:.2f}ms (50 iterations)")
         # Shadow mode should be very fast (< 500ms)
         assert p95 < 500, f"Shadow mode p95={p95:.2f}ms exceeds 500ms target"
+
+
+# ============================================================
+# A6: L3 timeout fail-closed in blocking mode
+# ============================================================
+
+
+class TestL3FailClosed:
+    """Test: L3 timeout/error in blocking mode → fail-closed."""
+
+    def test_stub_check_fail_closed_blocking(self):
+        """L3 stub in blocking mode → fail-closed."""
+        from server.cascade import L3Filter
+
+        l3 = L3Filter()
+        l3._available = False  # Force stub mode
+
+        # L2 clear (score 0.0) + blocking mode → should block
+        blocked, signals = l3._stub_check("test text", 0.0, mode="blocking")
+        assert blocked is True, (
+            "L3 stub in blocking mode should be fail-closed"
+        )
+        assert "l3-stub-fallback" in signals
+        logger.info("L3 stub fail-closed in blocking mode")
+
+    def test_stub_check_fail_open_shadow(self):
+        """L3 stub in shadow mode → fail-open (L2 result)."""
+        from server.cascade import L3Filter
+
+        l3 = L3Filter()
+        l3._available = False  # Force stub mode
+
+        # L2 clear (score 0.0) + shadow mode → should NOT block
+        blocked, signals = l3._stub_check("test text", 0.0, mode="shadow")
+        assert blocked is False, (
+            "L3 stub in shadow mode should be fail-open"
+        )
+        logger.info("L3 stub fail-open in shadow mode")
 
 
 # ============================================================
