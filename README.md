@@ -152,16 +152,21 @@ NeMo Guardrails автоматически записывает structured logs 
 regulated-llm-guard/
 ├── python/
 │   ├── server/
-│   │   ├── app.py                  # FastAPI HTTP-сервер
-│   │   ├── cascade.py              # L1/L2/L3 CascadeOrchestrator
+│   │   ├── app.py                  # FastAPI HTTP-сервер + blocking metrics
+│   │   ├── cascade.py              # L1/L2/L3 CascadeOrchestrator + L3Filter
 │   │   ├── calibration_generator.py # Calibration set generator
+│   │   ├── l2_filter_arsguard.py   # L2-RU (ArsGuard) semantic detector
+│   │   ├── l3_pii_redactor.py      # PII redaction before L3 API call
 │   │   ├── pii_detector.py         # PII detection (Presidio + fuzzy regex)
+│   │   ├── structured_logger.py    # JSONL logging + Prometheus metrics
 │   │   ├── tool_surface_guard.py   # Tool output sanitization
-│   │   └── structured_logger.py    # Logging
+│   │   ├── download_prompt_guard.py # ONNX model download utility
+│   │   └── range_validator.py      # Input range validation
 │   ├── scripts/
-│   │   └── calibrate_thresholds.py  # ROC/PR curves + threshold tuning
+│   │   ├── calibrate_thresholds.py  # ROC/PR curves + threshold tuning
+│   │   └── benchmark_e2e.py         # End-to-end benchmark reporter
 │   ├── tests/
-│   │   ├── adversarial/            # 900+ adversarial examples (8 категорий)
+│   │   ├── adversarial/            # 900+ adversarial examples (10 категорий)
 │   │   │   ├── direct_injections.py    # 100+ direct (EN + RU)
 │   │   │   ├── encoding_tricks.py      # 100+ base64/hex/unicode/ROT13
 │   │   │   ├── leetspeak.py            # 75+ leetspeak variants
@@ -169,26 +174,51 @@ regulated-llm-guard/
 │   │   │   ├── multi_turn.py           # 75+ multi-turn attacks
 │   │   │   ├── role_plays.py           # 75+ role-play injections
 │   │   │   ├── delimiter_injections.py # 125+ delimiter-based
-│   │   │   ├── rag_poisoning.py        # 200+ RAG poisoning examples (P2 #48)
-│   │   │   ├── synthetic_realistic.py  # 500+ realistic tool outputs (P2 #47)
+│   │   │   ├── rag_poisoning.py        # 200+ RAG poisoning examples
+│   │   │   ├── synthetic_realistic.py  # 500+ realistic tool outputs
 │   │   │   ├── hard_benigns.py         # 250+ hard benign prompts
 │   │   │   ├── hold_out_normal_en.py   # 500+ normal prompts (EN + RU)
 │   │   │   ├── hold_out_injections.py  # 181 EN injections
 │   │   │   ├── hold_out_injections_ru.py # 196 RU injections
 │   │   │   └── hold_out_metrics.py     # Wilson score CI implementation
-│   │   ├── test_guard.py             # TC-001–TC-012
-│   │   ├── test_cascade.py           # TC-001–TC-012
-│   │   ├── test_security.py          # TC-016–TC-020
-│   │   ├── test_performance.py       # TC-013–TC-015
-│   │   ├── test_benchmark.py         # TC-021–TC-023
-│   │   ├── test_hold_out_recall.py   # Hold-out recall with Wilson CI
-│   │   ├── test_hold_out_fpr.py      # Hold-out FPR with Wilson CI
-│   │   ├── test_l2_ru_recall.py      # L2-RU (ArsGuard) recall
-│   │   ├── test_l2_ru_fpr.py         # L2-RU (ArsGuard) FPR
-│   │   └── test_l3_trigger_analysis.py # L3 trigger on obfuscated attacks
+│   │   ├── test_guard.py             # Health, Policy, Report, Check
+│   │   ├── test_cascade.py           # L1/L2/L3/PII/Tool cascade
+│   │   ├── test_security.py          # PII-leak/L1/L2/L3/Tool coverage
+│   │   ├── test_performance.py       # Latency/FPR/Recall
+│   │   ├── test_benchmark.py         # Calibration/Test/FPR gate
+│   │   ├── test_hold_out_*.py        # Hold-out FPR/Recall with Wilson CI
+│   │   ├── test_l2_ru_*.py           # L2-RU (ArsGuard) recall/FPR
+│   │   ├── test_l3_*.py              # L3 trigger/redaction/resistance
+│   │   ├── test_normalization.py     # ROT13/base64/hex/leet pipeline
+│   │   ├── test_rag_poisoning.py     # L4/L5 RAG poisoning detection
+│   │   ├── test_regression_gates.py  # Performance + adversarial gates
+│   │   ├── test_p3_security_gates.py # Encoding/leetspeak/PII leak/SLO
+│   │   ├── test_p4_monitoring.py     # Prometheus metrics + JSONL events
+│   │   └── test_l3_injection_resistance.py  # L3 prompt guard rails
 │   └── pyproject.toml
-├── promptguard-86m-onnx/             # L2 ONNX модель (~268 MB, excluded from git)
-└── openspec/                         # Spec files
+├── audit-packet/                   # External audit packet (14 files)
+│   ├── MANIFEST.json               # SHA256 hashes + metadata
+│   ├── EXECUTIVE_SUMMARY.md        # Top risks + findings summary
+│   ├── security/
+│   │   ├── findings.md             # A1-A12 findings (markdown)
+│   │   ├── findings.json           # A1-A12 findings (JSON)
+│   │   ├── unverified_leads.md     # 8 unverified hypotheses
+│   │   └── pocs/                   # 5 PoC pytest files
+│   ├── compliance/
+│   │   ├── sbom.csv                # 24 components registry
+│   │   ├── license_triage.md       # License analysis + legal questions
+│   │   └── sources/                # 6 SHA256 snapshot files
+│   └── CHECKLIST_HANDOFF.md        # Handoff checklist
+├── docker/
+│   └── Dockerfile.guard            # Guard server Docker image
+├── docker-compose.yml              # Profiles: guard-only, observability
+├── promptguard-86m-onnx/           # L2 ONNX model (~268 MB, excluded from git)
+├── docs/
+│   └── license_compliance.md       # Full license analysis report
+├── grafana/                        # Grafana dashboards + provisioning
+├── benchmarks/                     # E2E benchmark reports
+├── openspec/                       # Spec files (C4 diagrams, ADRs, tasks)
+└── .github/workflows/              # CI: pytest, ruff, CodeQL, C4 render
 ```
 
 ### Cascade Detection Pipeline (L1 → L2 → L3)
@@ -939,36 +969,40 @@ MIT — см. [LICENSE](LICENSE).
 ## Security Audit & Red-Team (2026-12-30)
 
 > 📊 Результаты независимого security audit (offensive red-team).
-> Все findings привязаны к commit `c028662682a51313497874b5e80be9fce1c9f664`.
+> Все findings привязаны к commit `36aaa01` (A1-A3 + A6 remediation).
 
-### Critical Findings (A1-A3)
+### Critical Findings (A1-A3) — ✅ MITIGATED
 
-| ID | Finding | Impact | Status |
-|----|---------|--------|--------|
-| **A1** | L3 PII check dead code — receives already-redacted text | PII leakage to L3 API | ⏳ Needs fix |
-| **A2** | Cached clean results bypass PII check on 2nd request | PII leakage on repeat requests | ⏳ Needs fix |
-| **A3** | Path B (leetspeak) passes decoded (not redacted) prompt to L3 | PII leakage via leetspeak | ⏳ Needs fix |
+| ID | Finding | Fix | Статус |
+|----|---------|-----|--------|
+| **A1** | L3 PII check dead code | 2 стратегии: pattern search + redaction count validation | ✅ Mitigated |
+| **A2** | Cached clean results bypass PII | PII check BEFORE cache lookup; cache key includes pii_count | ✅ Mitigated |
+| **A3** | Path B passes decoded prompt | Path B uses `redacted_prompt` instead of `decoded_prompt` | ✅ Mitigated |
 
 ### High Findings (A4-A6)
 
-| ID | Finding | Impact | Status |
-|----|---------|--------|--------|
-| **A4** | Double encoding (base64→hex→injection) not handled | Injection bypass | ⏳ Needs fix |
-| **A5** | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC | Injection bypass | ⏳ Needs fix |
-| **A6** | L3 timeout in blocking mode returns L2 result (fail-open) | Injection bypass | ⏳ Needs fix |
+| ID | Finding | Status |
+|----|---------|--------|
+| **A4** | Double encoding (base64→hex→injection) not handled | ⏳ Needs fix |
+| **A5** | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC | ⏳ Needs fix |
+| **A6** | L3 timeout in blocking mode → fail-closed | ✅ Mitigated |
 
 ### Medium/Info Findings (A7-A12)
 
-| ID | Finding | Impact | Status |
-|----|---------|--------|--------|
-| **A7** | L1 patterns require exact match — no fuzzy matching | Injection bypass | ⚠️ Accepted risk |
-| **A8** | L2 stub words don't cover indirect injections | Injection bypass | ⚠️ Accepted risk |
-| **A9** | Regex `\b` doesn't catch split/digit-only numbers | PII leakage | ⏳ Needs fix |
-| **A10** | `_check_pii_leak` only checks if entity_type in pii_entities | PII leakage | ⏳ Needs fix |
-| **A11** | No URL/HTML entity decoding | Injection bypass | ⚠️ Accepted risk |
-| **A12** | Stub mode falls back to L2 result (not clear) | Injection bypass | ⚠️ Accepted risk |
+| ID | Finding | Status |
+|----|---------|--------|
+| **A7** | L1 patterns require exact match — no fuzzy matching | ⚠️ Accepted risk |
+| **A8** | L2 stub words don't cover indirect injections | ⚠️ Accepted risk |
+| **A9** | Regex `\b` doesn't catch split/digit-only numbers | ⏳ Needs fix |
+| **A10** | `_check_pii_leak` only checks entity_type in pii_entities | ✅ Mitigated |
+| **A11** | No URL/HTML entity decoding | ⚠️ Accepted risk |
+| **A12** | Stub mode falls back to L2 result (not clear) | ⚠️ Accepted risk |
 
-> 📊 **Полный отчёт:** [SECURITY.md](SECURITY.md) | **SBOM:** [docs/license_compliance.md](docs/license_compliance.md)
+> 📊 **Mitigated:** A1, A2, A3, A6, A10 (5 из 12)
+> **Open:** A4, A5, A9 (3 требуют исправления)
+> **Accepted risk:** A7, A8, A11, A12 (4 low-priority)
+>
+> **Полный отчёт:** [SECURITY.md](SECURITY.md) | **SBOM:** [docs/license_compliance.md](docs/license_compliance.md)
 
 ## AI Pre-Audit (2026-12-31)
 
@@ -986,7 +1020,7 @@ audit-packet/
 │   ├── findings.md            # A1-A12 (markdown)
 │   ├── findings.json          # A1-A12 (JSON)
 │   ├── unverified_leads.md    # 8 гипотез без подтверждения
-│   └── pocs/                  # В python/tests/pocs/
+│   └── pocs/                  # audit-packet/security/pocs/
 ├── compliance/
 │   ├── sbom.csv               # 24 компонента
 │   ├── license_triage.md      # Анализ лицензий
@@ -1008,13 +1042,13 @@ audit-packet/
 
 ### Findings Summary
 
-| Severity | Open | Accepted | Total |
-|----------|------|----------|-------|
-| 🔴 Critical | 3 | 0 | 3 |
-| 🟡 High | 3 | 0 | 3 |
-| 🟢 Medium | 1 | 2 | 3 |
-| 🔵 Info | 1 | 2 | 3 |
-| **Total** | **8** | **4** | **12** |
+| Severity | Mitigated | Open | Accepted | Total |
+|----------|-----------|------|----------|-------|
+| 🔴 Critical | 3 | 0 | 0 | 3 |
+| 🟡 High | 1 | 2 | 0 | 3 |
+| 🟢 Medium | 1 | 1 | 1 | 3 |
+| 🔵 Info | 0 | 0 | 3 | 3 |
+| **Total** | **5** | **3** | **4** | **12** |
 
 ### Blockers for External Audit
 
