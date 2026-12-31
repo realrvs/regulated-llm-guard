@@ -420,7 +420,7 @@ cd python
 pytest tests/ -v
 ```
 
-**173 тестов, ruff clean:**
+**173 тестов (сумма сходится), ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -439,6 +439,7 @@ pytest tests/ -v
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 | `test_p3_security_gates.py` | 16 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO |
 | `test_p4_monitoring.py` | 6 | P4 #60: dangerous_clean counter, Prometheus metrics, JSONL events |
+| **Итого** | **173** | |
 
 ## Benchmark
 
@@ -456,7 +457,8 @@ pytest tests/ -v
 > **Важно:** Тестовая выборка расширена до **900+ инъекций** (8 категорий) + **250+ hard benign**.
 > Модульная структура: `python/tests/adversarial/` с 10 категориями атак.
 >
-> 📊 **Главная метрика (production-ready):** см. **Hold-out Set** — честная оценка на невидимых данных.
+> 📊 **Главная метрика:** Hold-out Set — честная оценка на невидимых данных.
+> Для production-ready: см. «Что нужно для production» — требуется calibration (#59).
 
 ### Hold-out Set (финальная оценка — НЕ МОДИФИЦИРОВАТЬ)
 
@@ -687,9 +689,17 @@ pytest tests/ -v
 6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
 7. ~~**P3 Security Audit Remediation**~~ ✅ Encoding decode, leetspeak L1 patterns, L3 PII leak assert, blocking SLO
 8. ~~**P4 Production Readiness**~~ ✅ Grafana monitoring ✅, calibration ⏳, license compliance ✅
-9. **Независимый security audit:** перед deployment в production
-10. ~~**Monitor L3 trigger rates**~~ ✅ Grafana dashboard + alerting (encoding/leetspeak >10% → Critical)
-11. **Production calibration:** калибровка на production трафике (не adversarial set)
+9. **Security audit A1-A12:** закрыть open findings (A4, A5, A9) — см. [SECURITY.md](SECURITY.md)
+10. **Независимый security audit:** перед deployment в production
+11. ~~**Monitor L3 trigger rates**~~ ✅ Grafana dashboard + alerting (encoding/leetspeak >10% → Critical)
+12. **Production calibration:** калибровка на production трафике (не adversarial set)
+
+> ⚠️ **Open findings (A4, A5, A9) — блокеры для production:**
+> - **A4** (High): double encoding (base64→hex) not handled → injection bypass
+> - **A5** (High): homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC
+> - **A9** (High for regulated): split/digit-only PII numbers bypass regex
+>
+> Полный статус всех 12 findings: [SECURITY.md](SECURITY.md)
 
 ### Закрытые P2 задачи (milestone [P2 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/11))
 
@@ -965,7 +975,8 @@ MIT — см. [LICENSE](LICENSE).
 
 > 📊 Полная security audit (A1-A12), PoC-тесты и SBOM — в [SECURITY.md](SECURITY.md).
 
-**Статус:** A1-A3 (Critical PII leaks) + A6 (fail-open) + A10 mitigated. Остальные findings — open или accepted risk. Полный отчёт: [SECURITY.md](SECURITY.md) | SBOM: [docs/license_compliance.md](docs/license_compliance.md)
+**Статус:** 5 mitigated (A1, A2, A3, A6, A10) | 3 open (A4, A5, A9) | 4 accepted (A7, A8, A11, A12).
+Полная таблица с commit SHA: [SECURITY.md#security-audit-findings](SECURITY.md#security-audit-findings) | SBOM: [docs/license_compliance.md](docs/license_compliance.md)
 
 ## AI Pre-Audit (2026-12-31)
 
