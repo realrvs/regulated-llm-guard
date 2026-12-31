@@ -2,10 +2,12 @@
 
 ## Supported Versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.3.x   | :white_check_mark: |
-| < 0.3   | :x:                |
+| Version | Supported          | Notes |
+| ------- | ------------------ | ----- |
+| 0.6.x   | :white_check_mark: | Current — three-tier cascade (L1/L2/L3) |
+| < 0.6   | :x:                | Legacy — two-stage filter (regex + LLM) |
+
+> **Note:** SECURITY.md describes the current v0.6 architecture. Legacy v0.3 documentation (two-stage regex+LLM) is no longer maintained.
 
 ## Reporting a Vulnerability
 
@@ -15,7 +17,7 @@ We take security seriously. If you discover a security vulnerability, please rep
 
 1. **DO NOT** open a public GitHub issue for security vulnerabilities.
 2. Use [GitHub Private Vulnerability Reporting](https://github.com/realrvs/regulated-llm-guard/security/advisories/new)
-3. Email security concerns to: **security@regulated-llm-guard.local**
+3. For urgent security concerns, contact the Security Lead: **@realrvs** (GitHub)
 
 ### What to include
 
@@ -37,61 +39,163 @@ We take security seriously. If you discover a security vulnerability, please rep
 ### Scope
 
 **In scope:**
-- PII data leakage (prompt/response not properly redacted)
-- Hash-chain tampering bypass
-- Injection filter bypass leading to data exfiltration
-- Authentication bypass in HTTP service
-- Policy configuration injection
+- PII data leakage (prompt/response not properly redacted before L3 API)
+- Injection filter bypass (L1/L2/L3 cascade evasion)
+- Authentication bypass in HTTP service (`/check` endpoint)
+- Prompt injection attacks against L2 models (Prompt Guard 2, ArsGuard)
+- Prompt injection attacks against L3 API (GigaChat)
+- Cache poisoning (L3 cache bypass via PII)
+- Encoding-based injection bypass (double encoding, homoglyphs)
 
 **Out of scope:**
-- Prompt injection attacks against LLMs (covered by third-party LLM providers)
 - DDoS / availability attacks
 - Social engineering
+- Third-party LLM provider security (GigaChat, OpenAI)
+- Model poisoning (models loaded from HuggingFace/Pip)
 
-## Security Features
+## Security Architecture (v0.6)
 
-### PII Protection
-- Validated redaction of INN (Luhn), SNILS (checksum), Russian passport, email, phone
-- Both prompt and response are redacted before any processing
-- Audit logs store only redacted data — no raw PII
+### Three-Tier Cascade (L1 → L2 → L3)
 
-### Tamper-Evident Audit
-- SHA-256 hash chain in NDJSON audit logs
-- Checkpoint entries preserve chain integrity during rotation
-- Single-writer pattern prevents concurrent write conflicts
-- Policy hash included in each audit entry for replay verification
+| Tier | Component | Latency | Purpose |
+|------|-----------|---------|---------|
+| **L1** | Regex + Normalization | <5ms | 90+ patterns (EN+RU), text normalization (base64/hex/ROT13/leet/NFKC) |
+| **L2** | Prompt Guard 2 + ArsGuard | ~74ms | EN semantic (PG2) + RU semantic (ArsGuard), parallel execution |
+| **L3** | GigaChat API | 300-1500ms | LLM-based check (uncertain cases only, 1s shadow / 5s blocking) |
 
-### Two-Stage Injection Filter
-- **Stage 1 (hot-path):** regex heuristic <1ms — catches obvious patterns
-- **Stage 2 (async):** LLM judge (GigaChat) — semantic analysis for paraphrase, obfuscation, indirect injection
-- Configurable thresholds per stage
-- Signal-level reporting for audit
+**Flow:**
+1. Decode text (base64/hex/ROT13) BEFORE L1
+2. Parallel: PII detection + L1 filter
+3. If L1 uncertain → L2 filter (decoded text)
+4. If L2 uncertain → L3 filter (redacted text)
+5. Graceful degradation: L2 unavailable → L1-only
 
-### Secure Defaults
-- `shadow` mode by default (observe-only, no blocking)
-- GigaChat fallback to stub on API failure (no crash)
-- No raw PII stored in audit logs
-- Feature flags for gradual rollout
+### PII Protection (152-FZ / GDPR)
+
+- **Detection:** Presidio + fuzzy regex (INN/10/12, SNILS, Passport, Phone, Email, Credit Card, SSN)
+- **Redaction:** `[REDACTED]` tokens before L3 API call (`l3_pii_redactor.py`)
+- **Validation:** `_check_pii_leak()` uses 2 strategies:
+  1. Pattern search for unredacted PII in L3 text
+  2. Redaction count validation (expected `[REDACTED]` count vs actual)
+- **Scope:** Both prompt and response are redacted before L3 API
+- **Audit logs:** Store only redacted data — no raw PII
+
+### L3 Security Controls
+
+- **PII redaction:** All PII redacted before L3 API call (`redact_pii_before_l3()`)
+- **Cache key includes PII metadata:** Prevents cache bypass when PII is present
+- **Fail-closed in blocking mode:** L3 timeout/error → `blocked=True` (403)
+- **Fail-open in shadow mode:** L3 timeout/error → L2 result (observe-only)
+- **Timeout:** 1s shadow / 5s blocking (configurable)
+- **Stub mode:** When L3 API unavailable, returns L2 result
+
+### L4/L5 — Tool Output & RAG Poisoning
+
+- **L4:** Tool output sanitization — PII + injection detection on tool responses
+- **L5:** RAG poisoning detection — context window attacks on retrieved documents
+
+## Security Audit Findings (A1-A12)
+
+### Status: 5 mitigated, 3 open, 4 accepted
+
+#### ✅ Mitigated Findings
+
+| ID | Severity | Finding | Fix | Commit |
+|----|----------|---------|-----|--------|
+| **A1** | 🔴 Critical | L3 PII check dead code | 2 strategies: pattern search + redaction count validation | `36aaa01` |
+| **A2** | 🔴 Critical | Cached clean results bypass PII | PII check BEFORE cache lookup; cache key includes `pii_count` | `36aaa01` |
+| **A3** | 🔴 Critical | Path B (leetspeak) passes decoded prompt | Path B uses `redacted_prompt` instead of `decoded_prompt` | `36aaa01` |
+| **A6** | 🟡 High | L3 timeout fail-open in blocking mode | Fail-closed: `blocked=True` in blocking mode, fail-open only in shadow | `36aaa01` |
+| **A10** | 🟢 Medium | `_check_pii_leak` only checks `entity_type in pii_entities` | Now checks ALL PII patterns regardless of `pii_entities` | `36aaa01` |
+
+#### ⏳ Open Findings (Need Fix)
+
+| ID | Severity | Finding | Impact |
+|----|----------|---------|--------|
+| **A4** | 🟡 High | Double encoding (base64→hex→injection) not handled — single pass only | Injection bypass |
+| **A5** | 🟡 High | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | Injection bypass |
+| **A9** | 🟢 Medium | Regex `\b` doesn't catch split/digit-only PII numbers | PII leakage |
+
+#### ⚠️ Accepted Risks
+
+| ID | Severity | Finding | Rationale |
+|----|----------|---------|-----------|
+| **A7** | 🟢 Medium | L1 patterns require exact match — no fuzzy matching | Low impact; L2 semantic check covers paraphrased injections |
+| **A8** | 🟢 Medium | L2 stub words don't cover indirect injections | Stub mode is fallback; real L2 model covers indirect |
+| **A11** | 🔵 Info | No URL/HTML entity decoding | Low attack surface; rare in production |
+| **A12** | 🔵 Info | Stub mode falls back to L2 result | Acceptable in shadow mode; fail-closed in blocking |
 
 ## Testing & Validation
 
 ### Adversarial Testing
-- Benchmark dataset: 20 injection + 20 clean prompts (EN + RU)
-- Two-stage detection metrics: ASR (Attack Success Rate), FPR (False Positive Rate)
-- Language-specific breakdown (EN, RU)
-- Stage-level reporting (heuristic vs LLM)
+
+- **Benchmark dataset:** 900+ adversarial examples (10 categories) + 500+ normal prompts + 377 hold-out
+- **Categories:** direct injections, encoding tricks, leetspeak, indirect injections, multi-turn, role-play, delimiter injections, RAG poisoning, synthetic realistic, hard benighs
+- **Hold-out:** 181 EN injections + 196 RU injections + 500 normal prompts
+- **Metrics:** Wilson score CI for recall/FPR, FPR gate ≤2% in CI
+- **DANGEROUS-clean tracking:** L2 clear + L3 not called = attack passes (tracked per category)
 
 ### PII Validation
-- Luhn algorithm for 10/12-digit INN validation
-- SNILS checksum validation (weights 9..1, mod 101)
-- False positive testing against non-PII numbers
+
+- **RU PII:** INN-10/12 (checksum), SNILS (weights 9..1, mod 101), Passport, Phone, Email
+- **EN PII:** Email, Credit Card (Luhn), US SSN
+- **Fuzzy matching:** Levenshtein distance for typo tolerance
+- **Encoded PII:** base64/hex/ROT13 decode before PII detection (P3 #56)
+
+### PoC Tests
+
+5 PoC pytest files in `audit-packet/security/pocs/`:
+- `test_multi_layer_encoding.py` — A4 double encoding
+- `test_leetspeak_translit.py` — P3 #52 leetspeak limitation
+- `test_roleplay_multiturn.py` — DANGEROUS-clean role-play
+- `test_rag_poisoning.py` — L4/L5 tool output / RAG poisoning
+- `test_pii_edge_cases.py` — A9 split/digit-only PII numbers
+
+## Known Limitations
+
+### Leetspeak (P3 #52)
+
+- **Catch rate:** ~16% (DANGEROUS-clean 84%)
+- **Root cause:** leet map doesn't include `1→i`/`3→e` (protects normal numeric text)
+- **Mitigation:** Path B (forced L3 at leet + L2 clear) + L2-RU (ArsGuard) + L3 (real LLM)
+- **Status:** ⚠️ Accepted risk — requires L2-RU + real L3 for reliable detection
+
+### Encoding Limitations
+
+- **Single-pass decode:** base64→hex→ROT13 (not iterative)
+- **Double encoding:** base64(hex(injection)) not fully unfolded
+- **URL/HTML entities:** not decoded
+
+### Homoglyphs
+
+- **NFKC normalization:** doesn't convert Cyrillic → Latin
+- **Cyrillic homoglyphs:** `а` (U+0430) ≠ `a` (U+0061) after NFKC
+
+## License & Compliance
+
+### L2 Model (Prompt Guard 2)
+
+- **License:** Meta Llama Community License
+- **AUP:** Prohibits use for developing competitor models
+- **Status:** ⚠️ Requires legal review for government sector use
+- **Data residency:** ✅ Local (ONNX model, no API calls)
+
+### L3 Model (GigaChat)
+
+- **License:** GigaChat API Terms
+- **Data residency:** ✅ SberCloud servers in Russia (152-FZ compliant)
+- **PII redaction:** ✅ Before L3 API call (fail-closed on leak)
+
+### Code
+
+- **License:** MIT — commercial use allowed
+- **Attribution:** LICENSE file included
 
 ## Maintainers
 
 | Role | Contact |
 |------|---------|
-| Security Lead | @realrvs |
-| Security Email | security@regulated-llm-guard.local |
+| Security Lead | @realrvs (GitHub) |
 
 ## Codeowners
 
