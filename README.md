@@ -966,43 +966,11 @@ MIT — см. [LICENSE](LICENSE).
 
 **Лицензионный анализ:** [docs/license_compliance.md](docs/license_compliance.md) — полный отчёт по всем компонентам (Meta Llama, GigaChat, Apache 2.0, MIT), data residency, блокеры для regulated-домена.
 
-## Security Audit & Red-Team (2026-12-30)
+## Security Audit
 
-> 📊 Результаты независимого security audit (offensive red-team).
-> Все findings привязаны к commit `36aaa01` (A1-A3 + A6 remediation).
+> 📊 Полная security audit (A1-A12), PoC-тесты и SBOM — в [SECURITY.md](SECURITY.md).
 
-### Critical Findings (A1-A3) — ✅ MITIGATED
-
-| ID | Finding | Fix | Статус |
-|----|---------|-----|--------|
-| **A1** | L3 PII check dead code | 2 стратегии: pattern search + redaction count validation | ✅ Mitigated |
-| **A2** | Cached clean results bypass PII | PII check BEFORE cache lookup; cache key includes pii_count | ✅ Mitigated |
-| **A3** | Path B passes decoded prompt | Path B uses `redacted_prompt` instead of `decoded_prompt` | ✅ Mitigated |
-
-### High Findings (A4-A6)
-
-| ID | Finding | Status |
-|----|---------|--------|
-| **A4** | Double encoding (base64→hex→injection) not handled | ⏳ Needs fix |
-| **A5** | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC | ⏳ Needs fix |
-| **A6** | L3 timeout in blocking mode → fail-closed | ✅ Mitigated |
-
-### Medium/Info Findings (A7-A12)
-
-| ID | Finding | Status |
-|----|---------|--------|
-| **A7** | L1 patterns require exact match — no fuzzy matching | ⚠️ Accepted risk |
-| **A8** | L2 stub words don't cover indirect injections | ⚠️ Accepted risk |
-| **A9** | Regex `\b` doesn't catch split/digit-only numbers | ⏳ Needs fix |
-| **A10** | `_check_pii_leak` only checks entity_type in pii_entities | ✅ Mitigated |
-| **A11** | No URL/HTML entity decoding | ⚠️ Accepted risk |
-| **A12** | Stub mode falls back to L2 result (not clear) | ⚠️ Accepted risk |
-
-> 📊 **Mitigated:** A1, A2, A3, A6, A10 (5 из 12)
-> **Open:** A4, A5, A9 (3 требуют исправления)
-> **Accepted risk:** A7, A8, A11, A12 (4 low-priority)
->
-> **Полный отчёт:** [SECURITY.md](SECURITY.md) | **SBOM:** [docs/license_compliance.md](docs/license_compliance.md)
+**Статус:** A1-A3 (Critical PII leaks) + A6 (fail-open) + A10 mitigated. Остальные findings — open или accepted risk. Полный отчёт: [SECURITY.md](SECURITY.md) | SBOM: [docs/license_compliance.md](docs/license_compliance.md)
 
 ## AI Pre-Audit (2026-12-31)
 
@@ -1031,24 +999,14 @@ audit-packet/
 
 | Проверка | Статус | Примечание |
 |----------|--------|------------|
-| **Secret scan** | ✅ Clean | Нет API keys, токенов, токенов |
+| **Secret scan** | ✅ Clean | Нет API keys, токенов |
 | **PII scan** | ✅ Clean | Нет реальных ПДн (только синтетика) |
 | **Path scan** | ✅ Clean | Нет абсолютных путей с чувствительным контекстом |
-| **Findings tied to SHA** | ✅ OK | Все 12 findings → `75cace1` |
-| **Status per finding** | ✅ OK | 8 open, 4 accepted_risk |
+| **Findings tied to SHA** | ✅ OK | Все findings привязаны к commit SHA |
+| **Status per finding** | ✅ OK | 5 mitigated, 3 open, 4 accepted |
 | **PoC tests exist** | ✅ OK | 5 pytest файлов (encoding, leetspeak, roleplay, RAG, PII) |
 | **SBOM complete** | ✅ OK | 24 компонента (Python, ML models, API) |
 | **License triage** | ✅ OK | 1 blocker (L2 AUP), 0 hard blockers |
-
-### Findings Summary
-
-| Severity | Mitigated | Open | Accepted | Total |
-|----------|-----------|------|----------|-------|
-| 🔴 Critical | 3 | 0 | 0 | 3 |
-| 🟡 High | 1 | 2 | 0 | 3 |
-| 🟢 Medium | 1 | 1 | 1 | 3 |
-| 🔵 Info | 0 | 0 | 3 | 3 |
-| **Total** | **5** | **3** | **4** | **12** |
 
 ### Blockers for External Audit
 
