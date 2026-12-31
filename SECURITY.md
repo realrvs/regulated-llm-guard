@@ -114,16 +114,16 @@ We take security seriously. If you discover a security vulnerability, please rep
 |----|----------|---------|--------|
 | **A4** | 🟡 High | Double encoding (base64→hex→injection) not handled — single pass only | Injection bypass |
 | **A5** | 🟡 High | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | Injection bypass |
-| **A9** | 🟢 Medium | Regex `\b` doesn't catch split/digit-only PII numbers | PII leakage |
+| **A9** | 🟡 High (🔴 Critical for 152-FZ/GDPR) | Regex `\b` doesn't catch split/digit-only PII numbers | PII leakage |
 
 #### ⚠️ Accepted Risks
 
-| ID | Severity | Finding | Rationale |
-|----|----------|---------|-----------|
-| **A7** | 🟢 Medium | L1 patterns require exact match — no fuzzy matching | Low impact; L2 semantic check covers paraphrased injections |
-| **A8** | 🟢 Medium | L2 stub words don't cover indirect injections | Stub mode is fallback; real L2 model covers indirect |
-| **A11** | 🔵 Info | No URL/HTML entity decoding | Low attack surface; rare in production |
-| **A12** | 🔵 Info | Stub mode falls back to L2 result | Acceptable in shadow mode; fail-closed in blocking |
+| ID | Severity | Finding | Rationale | Owner | Review Date |
+|----|----------|---------|-----------|-------|-------------|
+| **A7** | 🟢 Medium | L1 patterns require exact match — no fuzzy matching | Low impact; L2 semantic check covers paraphrased injections | @realrvs | 2027-03-31 |
+| **A8** | 🟢 Medium | L2 stub words don't cover indirect injections | Stub mode is fallback; real L2 model covers indirect | @realrvs | 2027-03-31 |
+| **A11** | 🔵 Info | No URL/HTML entity decoding | Low attack surface; rare in production | @realrvs | 2027-03-31 |
+| **A12** | 🔵 Info | Stub mode falls back to L2 result | Acceptable in shadow mode; fail-closed in blocking | @realrvs | 2027-03-31 |
 
 ## Testing & Validation
 

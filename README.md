@@ -697,7 +697,7 @@ pytest tests/ -v
 > ⚠️ **Open findings (A4, A5, A9) — блокеры для production:**
 > - **A4** (High): double encoding (base64→hex) not handled → injection bypass
 > - **A5** (High): homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC
-> - **A9** (High for regulated): split/digit-only PII numbers bypass regex
+> - **A9** (🔴 Critical for 152-FZ/GDPR): split/digit-only PII numbers bypass regex
 >
 > Полный статус всех 12 findings: [SECURITY.md](SECURITY.md)
 
