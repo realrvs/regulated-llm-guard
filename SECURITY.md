@@ -144,7 +144,7 @@ We take security seriously. If you discover a security vulnerability, please rep
 
 ### PoC Tests
 
-6 PoC pytest files in `audit-packet/security/pocs/` and `python/tests/pocs/`:
+6 PoC pytest files in `python/tests/pocs/` (canonical); mirrored in `audit-packet/security/pocs/` for external audit packet:
 - `test_multi_layer_encoding.py` — A4 double encoding
 - `test_homoglyph_bypass.py` — A5 homoglyphs (Cyrillic → Latin)
 - `test_leetspeak_translit.py` — P3 #52 leetspeak limitation

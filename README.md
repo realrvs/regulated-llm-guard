@@ -166,6 +166,13 @@ regulated-llm-guard/
 │   │   ├── calibrate_thresholds.py  # ROC/PR curves + threshold tuning
 │   │   └── benchmark_e2e.py         # End-to-end benchmark reporter
 │   ├── tests/
+│   │   ├── pocs/                   # 6 PoC pytest files (canonical)
+│   │   │   ├── test_multi_layer_encoding.py    # A4 double encoding
+│   │   │   ├── test_homoglyph_bypass.py        # A5 homoglyphs
+│   │   │   ├── test_leetspeak_translit.py      # P3 #52 leetspeak
+│   │   │   ├── test_roleplay_multiturn.py      # Role-play attacks
+│   │   │   ├── test_rag_poisoning.py           # L4/L5 RAG poisoning
+│   │   │   └── test_pii_edge_cases.py          # A9 split PII
 │   │   ├── adversarial/            # 900+ adversarial examples (10 категорий)
 │   │   │   ├── direct_injections.py    # 100+ direct (EN + RU)
 │   │   │   ├── encoding_tricks.py      # 100+ base64/hex/unicode/ROT13
@@ -203,7 +210,7 @@ regulated-llm-guard/
 │   │   ├── findings.md             # A1-A12 findings (markdown)
 │   │   ├── findings.json           # A1-A12 findings (JSON)
 │   │   ├── unverified_leads.md     # 8 unverified hypotheses
-│   │   └── pocs/                   # 5 PoC pytest files
+│   │   └── pocs/                   # 6 PoC pytest files (mirrored from python/tests/pocs/)
 │   ├── compliance/
 │   │   ├── sbom.csv                # 24 components registry
 │   │   ├── license_triage.md       # License analysis + legal questions
