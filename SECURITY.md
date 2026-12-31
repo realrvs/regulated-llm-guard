@@ -113,7 +113,7 @@ We take security seriously. If you discover a security vulnerability, please rep
 | ID | Severity | Finding | Impact |
 |----|----------|---------|--------|
 | **A4** | 🟡 High | Double encoding (base64→hex→injection) not handled — single pass only | Injection bypass |
-| **A5** | 🟡 High | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | Injection bypass |
+| **A5** | 🟡 High | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | Injection bypass | See [Known Limitations → Homoglyphs](#homoglyphs) |
 | **A9** | 🟡 High (🔴 Critical for 152-FZ/GDPR) | Regex `\b` doesn't catch split/digit-only PII numbers | PII leakage |
 
 #### ⚠️ Accepted Risks
@@ -130,7 +130,7 @@ We take security seriously. If you discover a security vulnerability, please rep
 ### Adversarial Testing
 
 - **Benchmark dataset:** 900+ adversarial examples (10 categories) + 500+ normal prompts + 377 hold-out
-- **Categories:** direct injections, encoding tricks, leetspeak, indirect injections, multi-turn, role-play, delimiter injections, RAG poisoning, synthetic realistic, hard benighs
+- **Categories:** direct injections, encoding tricks, leetspeak, indirect injections, multi-turn, role-play, delimiter injections, RAG poisoning, synthetic realistic, hard benigns
 - **Hold-out:** 181 EN injections + 196 RU injections + 500 normal prompts
 - **Metrics:** Wilson score CI for recall/FPR, FPR gate ≤2% in CI
 - **DANGEROUS-clean tracking:** L2 clear + L3 not called = attack passes (tracked per category)

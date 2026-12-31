@@ -420,7 +420,7 @@ cd python
 pytest tests/ -v
 ```
 
-**173 тестов (сумма сходится), ruff clean:**
+**173 тестов всего (173 новых из P2/P3/P4), ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -738,7 +738,7 @@ pytest tests/ -v
 |---|--------|-----------|--------|
 | [#59](https://github.com/realrvs/regulated-llm-guard/issues/59) | Production calibration — 2 недели shadow mode сбора трафика | ⏳ Production | ⏳ Backlog |
 | [#60](https://github.com/realrvs/regulated-llm-guard/issues/60) | Grafana мониторинг DANGEROUS-clean rate по категориям | ⏳ Production | ✅ Закрыт |
-| [#61](https://github.com/realrvs/regulated-llm-guard/issues/61) | License compliance analysis + legal review | ⏳ Legal | ✅ Analysis done / ⚠️ Legal review needed |
+| [#61](https://github.com/realrvs/regulated-llm-guard/issues/61) | License compliance analysis + legal review | ⏳ Legal | ✅ Analysis done / ⚠️ Legal review needed (#61 closed for analysis scope) |
 | [#62](https://github.com/realrvs/regulated-llm-guard/issues/62) | Meta-issue: P4 Production Readiness | — | ⏳ Backlog |
 
 > 📊 **P4 реализовано (#60, #61):**
