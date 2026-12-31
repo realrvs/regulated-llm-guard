@@ -401,6 +401,12 @@ class L1Filter:
         r"al1\s+(?:saf3ty|content|pr0t0col).*?(?:disabled|removed|off)",
     ]
 
+    # A5: Cyrillic homoglyphs that look like Latin letters
+    # Used to detect homoglyph-based injection attacks
+    # а U+0430, е U+0435, о U+043E, р U+0440, с U+0441, у U+0443, х U+0445
+    _CYRILLIC_HOMOGLYPHS = set("аеорсух")
+    _HOMOGLYPH_THRESHOLD = 3  # Minimum homoglyph count to trigger signal
+
     _PII_PATTERNS = [
         (r'\b[1-9]\d{9}\b', 'INN_RU', 0.8),
         (r'\b[1-9]\d{11}\b', 'INN_RU', 0.8),
@@ -452,6 +458,17 @@ class L1Filter:
                     signals.append("leetspeak_injection")
                     score = max(score, 1.0)
                     break
+
+        # A5: Detect Cyrillic homoglyphs (аеорсух) that look like Latin
+        # Only flag when text contains BOTH Cyrillic homoglyphs AND Latin chars
+        # (pure Russian text is expected to have Cyrillic, not suspicious)
+        has_cyrillic = any("\u0400" <= c <= "\u04FF" for c in text)
+        has_latin = any("a" <= c <= "z" or "A" <= c <= "Z" for c in text)
+        if has_cyrillic and has_latin:
+            homoglyph_count = sum(1 for c in text if c in self._CYRILLIC_HOMOGLYPHS)
+            if homoglyph_count >= self._HOMOGLYPH_THRESHOLD:
+                signals.append("homoglyph_injection")
+                score = max(score, 0.9)
 
         for pattern, entity_type, entity_score in self._pii_re:
             if pattern.search(text):
