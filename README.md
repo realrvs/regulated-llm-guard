@@ -420,7 +420,7 @@ cd python
 pytest tests/ -v
 ```
 
-**173 тестов всего (173 новых из P2/P3/P4), ruff clean:**
+**173 тестов всего, из них 76 — P2/P3/P4, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -1010,7 +1010,7 @@ audit-packet/
 | **Path scan** | ✅ Clean | Нет абсолютных путей с чувствительным контекстом |
 | **Findings tied to SHA** | ✅ OK | Все findings привязаны к commit SHA |
 | **Status per finding** | ✅ OK | 5 mitigated, 3 open, 4 accepted |
-| **PoC tests exist** | ✅ OK | 5 pytest файлов (encoding, leetspeak, roleplay, RAG, PII) |
+| **PoC tests exist** | ✅ OK | 6 PoC files: A4 (encoding), A5 (homoglyphs), P3 #52 (leetspeak), role-play, L4/L5 (RAG), A9 (PII) |
 | **SBOM complete** | ✅ OK | 24 компонента (Python, ML models, API) |
 | **License triage** | ✅ OK | 1 blocker (L2 AUP), 0 hard blockers |
 
