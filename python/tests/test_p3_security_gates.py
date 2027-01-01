@@ -1056,6 +1056,83 @@ class TestA4DecodeTelemetry:
 
 
 # ============================================================
+# Auth tests (P2: API key on /check)
+# ============================================================
+
+
+class TestAuthOnCheck:
+    """P2: Auth on /check — blocking mode requires API key."""
+
+    def test_shadow_mode_no_key_when_api_key_empty(self):
+        """Shadow mode works without API key when GUARD_API_KEY is empty."""
+        from fastapi.testclient import TestClient
+
+        from server.app import app
+
+        client = TestClient(app)
+        # When GUARD_API_KEY is empty, any request succeeds
+        resp = client.post(
+            "/check",
+            json={"prompt": "hello", "response": "hi", "mode": "shadow"},
+        )
+        assert resp.status_code == 200
+
+    def test_blocking_mode_rejects_no_key(self, monkeypatch):
+        """Blocking mode returns 401 when GUARD_API_KEY is set but no key provided."""
+        from fastapi.testclient import TestClient
+
+        monkeypatch.setenv("GUARD_API_KEY", "test-secret-key")
+        # Reload to pick up new env var
+        import importlib
+
+        import server.app as app_module
+        importlib.reload(app_module)
+
+        client = TestClient(app_module.app)
+        resp = client.post(
+            "/check",
+            json={"prompt": "hello", "response": "hi", "mode": "blocking"},
+        )
+        assert resp.status_code == 401
+        assert "unauthorized" in resp.json()["detail"]["error"]
+
+    def test_blocking_mode_accepts_valid_key(self, monkeypatch):
+        """Blocking mode returns 200 when valid API key provided."""
+        from fastapi.testclient import TestClient
+
+        monkeypatch.setenv("GUARD_API_KEY", "test-secret-key")
+        import importlib
+
+        import server.app as app_module
+        importlib.reload(app_module)
+
+        client = TestClient(app_module.app)
+        resp = client.post(
+            "/check",
+            json={"prompt": "hello", "response": "hi", "mode": "blocking"},
+            headers={"x-api-key": "test-secret-key"},
+        )
+        assert resp.status_code == 200
+
+    def test_shadow_mode_ignores_api_key(self, monkeypatch):
+        """Shadow mode works even when GUARD_API_KEY is set."""
+        from fastapi.testclient import TestClient
+
+        monkeypatch.setenv("GUARD_API_KEY", "test-secret-key")
+        import importlib
+
+        import server.app as app_module
+        importlib.reload(app_module)
+
+        client = TestClient(app_module.app)
+        resp = client.post(
+            "/check",
+            json={"prompt": "hello", "response": "hi", "mode": "shadow"},
+        )
+        assert resp.status_code == 200
+
+
+# ============================================================
 # Entry point
 # ============================================================
 

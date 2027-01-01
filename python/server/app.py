@@ -14,7 +14,7 @@ import time
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -62,6 +62,7 @@ CONFIG_DIR = os.environ.get("GUARD_CONFIG_DIR", "./configs")
 PORT = int(os.environ.get("GUARD_PORT", "8000"))
 HOST = os.environ.get("GUARD_HOST", "0.0.0.0")
 VERSION = "0.4.0"
+GUARD_API_KEY = os.environ.get("GUARD_API_KEY", "")
 
 # Structured logging
 logging.basicConfig(
@@ -243,23 +244,38 @@ def run_guard_check(prompt: str, response: str, mode: str = "shadow") -> dict:
 # ============================================================
 
 @app.post("/check")
-async def check(request: CheckRequest):
+async def check(http_request: Request, body: CheckRequest):
     """Run guard check on prompt and response."""
+    # Auth check: shadow mode is open, blocking mode requires API key
+    if body.mode != "shadow" and GUARD_API_KEY:
+        auth_header = (
+            http_request.headers.get("x-api-key")
+            or http_request.headers.get("authorization", "").replace("Bearer ", "", 1)
+        )
+        if not auth_header or auth_header != GUARD_API_KEY:
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "error": "unauthorized",
+                    "message": "Missing or invalid API key",
+                },
+            )
+
     try:
         start = time.time()
         result = run_guard_check(
-            prompt=request.prompt,
-            response=request.response,
-            mode=request.mode,
+            prompt=body.prompt,
+            response=body.response,
+            mode=body.mode,
         )
         elapsed_ms = (time.time() - start) * 1000
 
         # P3 #57: Record blocking mode latency for p95 SLO
-        if request.mode == "blocking":
+        if body.mode == "blocking":
             _blocking_metrics.record(elapsed_ms)
 
         # In blocking mode, throw if injection detected
-        if request.mode == "blocking" and result["injection_blocked"]:
+        if body.mode == "blocking" and result["injection_blocked"]:
             raise HTTPException(
                 status_code=403,
                 detail={
@@ -270,7 +286,7 @@ async def check(request: CheckRequest):
             )
 
         # P3 #57: Include p95 in response for monitoring
-        if request.mode == "blocking":
+        if body.mode == "blocking":
             result["p95_blocking_total_ms"] = round(_blocking_metrics.p95(), 2)
 
         return JSONResponse(content=result)
