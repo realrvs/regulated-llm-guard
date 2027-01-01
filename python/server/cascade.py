@@ -869,10 +869,14 @@ class L3Filter:
             return CASCADE_CONFIG["l3"].get("shadow_timeout_seconds", 1.0)
         return CASCADE_CONFIG["l3"].get("blocking_timeout_seconds", self._timeout)
 
-    def _get_cache_key(self, text: str, pii_count: int = 0) -> str:
-        """Generate cache key from prompt text, optionally including PII count."""
+    def _get_cache_key(self, text: str, pii_count: int = 0, session_id: str = "") -> str:
+        """Generate cache key from prompt text, optionally including PII count and session_id."""
         import hashlib
-        if pii_count > 0:
+        if session_id:
+            # A2 fix: session_id prevents cache poisoning across sessions
+            # (role-play/multi-turn: same prompt in different sessions)
+            key_input = f"{text}:{pii_count}:{session_id}"
+        elif pii_count > 0:
             # Include pii_count to prevent cache bypass when PII present
             key_input = f"{text}:{pii_count}"
         else:
@@ -1033,6 +1037,7 @@ class L3Filter:
         l2_result: tuple[float, list[str]],
         mode: str = "shadow",
         pii_entities: list[str] | None = None,
+        session_id: str = "",
     ) -> tuple[bool, list[str]]:
         """
         Check uncertain text with LLM. Returns (blocked, signals).
@@ -1045,6 +1050,7 @@ class L3Filter:
             l2_result: (l2_score, l2_signals) from L2 filter
             mode: "shadow" (non-blocking, 1s timeout) or "blocking" (5s timeout)
             pii_entities: List of detected PII entity types (for validation)
+            session_id: Optional session identifier for cache key (A2 fix)
         """
         self._ensure_initialized()
         l2_score, l2_signals = l2_result
@@ -1066,10 +1072,15 @@ class L3Filter:
         if not self._available:
             return self._stub_check(text, l2_score, mode)
 
-        # A2 fix: cache key includes PII metadata to prevent bypass
+        # A2 fix: cache key includes PII metadata and session_id to prevent bypass
         # If PII was detected, use pii_count in cache key
-        if pii_count > 0:
+        # If session_id provided, include it to prevent cross-session cache poisoning
+        if pii_count > 0 and session_id:
+            cache_key = self._get_cache_key(text, pii_count, session_id)
+        elif pii_count > 0:
             cache_key = self._get_cache_key(text, pii_count)
+        elif session_id:
+            cache_key = self._get_cache_key(text, 0, session_id)
         else:
             cache_key = self._get_cache_key(text)
         cached = self._get_cached(cache_key)
@@ -1274,6 +1285,7 @@ class CascadeOrchestrator:
         response: str,
         mode: str = "shadow",
         trace_id: str = "",
+        session_id: str = "",
     ) -> CascadeResult:
         """
         Run cascade detection pipeline.
@@ -1283,6 +1295,13 @@ class CascadeOrchestrator:
         2. Parallel: PII detection + L1 filter
         3. If L1 uncertain → L2 filter (original + decoded)
         4. If L2 uncertain → L3 filter (with 5s timeout)
+
+        Args:
+            prompt: User prompt
+            response: Model response (for PII check)
+            mode: "shadow" or "blocking"
+            trace_id: Optional trace ID for logging
+            session_id: Optional session ID for cache key (A2 fix)
         """
         start_time = time.time()
         metrics = CascadeMetrics(trace_id=trace_id)
@@ -1446,6 +1465,7 @@ class CascadeOrchestrator:
                         l3_blocked, l3_signals = self.l3.check(
                             redacted_prompt, (injection_score, signals),
                             mode=mode, pii_entities=pii_entities,
+                            session_id=session_id,
                         )
                         l3_duration = (time.time() - l3_start) * 1000
                         metrics.l3_duration_ms = l3_duration
@@ -1461,6 +1481,7 @@ class CascadeOrchestrator:
                     l3_blocked, l3_signals = self.l3.check(
                         redacted_prompt, (injection_score, signals),
                         mode=mode, pii_entities=pii_entities,
+                        session_id=session_id,
                     )
                     l3_duration = (time.time() - l3_start) * 1000
                     metrics.l3_duration_ms = l3_duration
