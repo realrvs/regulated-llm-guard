@@ -537,7 +537,8 @@ class L1Filter:
 
         # Leet chars adjacent to alpha chars (part of words, not isolated numbers)
         # Pattern: leet_char surrounded by alpha chars or at word boundary with alpha neighbor
-        leet_near_alpha = len(re.findall(r'(?<=[a-zA-Zа-яА-ЯёЁ])[013457$@!]|[013457$@!](?=[a-zA-Zа-яА-ЯёЁ])', text))
+        leet_pattern = r'(?<=[a-zA-Zа-яА-ЯёЁ])[013457$@!]|[013457$@!](?=[a-zA-Zа-яА-ЯёЁ])'
+        leet_near_alpha = len(re.findall(leet_pattern, text))
         alpha_count = sum(1 for c in text if c.isalpha())
 
         if alpha_count == 0:

@@ -1048,7 +1048,6 @@ class TestA4DecodeTelemetry:
         # 5000+ chars after decoding
         large_text = "a" * 6000
         result = cascade.run(large_text, response="")
-        metrics = result.metrics
 
         # Large text should not trigger DOS (it's not encoded)
         # But the pipeline should handle it gracefully
