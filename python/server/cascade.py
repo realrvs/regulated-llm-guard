@@ -15,7 +15,6 @@ import asyncio
 import base64
 import codecs
 import logging
-import math
 import os
 import re
 import time
@@ -252,7 +251,6 @@ def decode_text(text: str) -> tuple[str, DecodeMetadata]:
     metadata = DecodeMetadata(
         input_size=len(text),
     )
-    was_decoded = False
 
     for iteration in range(_DECODE_MAX_DEPTH):
         iteration_decoded = False
@@ -320,7 +318,6 @@ def decode_text(text: str) -> tuple[str, DecodeMetadata]:
             iteration_chain.append("rot13")
 
         if iteration_decoded:
-            was_decoded = True
             metadata.chain.extend(iteration_chain)
             metadata.depth = iteration + 1
         else:
@@ -706,7 +703,7 @@ class L1Filter:
         # A9 SEC-A9-1: Flexible PII patterns with checksum + context validation
         # Track seen PII types to avoid duplicates from strict + flexible patterns
         seen_pii = {s for s in signals if s.startswith("pii:")}
-        for pattern, entity_type, entity_score, expected_len in self._pii_flex_re:
+        for pattern, entity_type, entity_score, _expected_len in self._pii_flex_re:
             for match in pattern.finditer(text):
                 raw = match.group(0)
                 digits = self._extract_digits(raw)
@@ -791,7 +788,6 @@ class L2Filter:
 # L2 Filter RU — ArsGuard (mDeBERTa-v3) (~200ms)
 # ============================================================
 
-from server.l2_filter_arsguard import L2FilterArsGuard  # noqa: E402
 
 # ============================================================
 # L3 Filter — LLM Check (GigaChat/OpenAI API)
@@ -953,7 +949,7 @@ class L3Filter:
                 detected_types.append(entity_type)
 
         # A9 SEC-A9-1: Check flexible patterns with checksum validation
-        for pattern, entity_type, expected_len in pii_flex_patterns:
+        for pattern, entity_type, _expected_len in pii_flex_patterns:
             for match in re.finditer(pattern, text):
                 raw = match.group(0)
                 digits = re.sub(r'\D', '', raw)
@@ -963,15 +959,17 @@ class L3Filter:
                     if len(digits) == 10:
                         # Inline INN-10 checksum validation
                         weights = [2, 4, 10, 3, 5, 9, 4, 6, 8]
-                        total = sum(int(d) * w for d, w in zip(digits[:9], weights))
+                        total = sum(int(d) * w for d, w in zip(digits[:9], weights, strict=False))
                         if (total % 11) % 10 == int(digits[9]):
                             valid = True
                     elif len(digits) == 12:
                         # Inline INN-12 checksum validation
                         weights1 = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
                         weights2 = [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
-                        total1 = sum(int(d) * w for d, w in zip(digits[:10], weights1))
-                        total2 = sum(int(d) * w for d, w in zip(digits[:11], weights2))
+                        sum(int(d) * w for d, w in zip(digits[:10], weights1, strict=False))
+                        total2 = sum(
+                            int(d) * w for d, w in zip(digits[:11], weights2, strict=False)
+                        )
                         if (total2 % 11) % 10 == int(digits[11]):
                             valid = True
                 elif entity_type == "SNILS" and len(digits) == 11:
