@@ -52,6 +52,7 @@ class CascadeMetrics:
     decode_iterations: int = 0
     decode_depth: int = 0
     decode_dos_suspect: bool = False
+    encoding_depth_exceeded: bool = False
 
 
 @dataclass
@@ -217,7 +218,8 @@ class DecodeMetadata:
     depth: int = 0
     input_size: int = 0
     output_size: int = 0
-    dos_suspect: bool = False
+    dos_suspect: bool = False  # Size >5000 chars or timeout >100ms
+    encoding_depth_exceeded: bool = False  # Depth >3 — encoding bypass attempt
 
     def to_dict(self) -> dict:
         return {
@@ -227,6 +229,7 @@ class DecodeMetadata:
             "input_size": self.input_size,
             "output_size": self.output_size,
             "dos_suspect": self.dos_suspect,
+            "encoding_depth_exceeded": self.encoding_depth_exceeded,
         }
 
 
@@ -325,6 +328,14 @@ def decode_text(text: str) -> tuple[str, DecodeMetadata]:
 
     metadata.iterations = metadata.depth
     metadata.output_size = len(text)
+
+    # A4 SEC: Encoding depth >3 → encoding bypass attempt (not DoS)
+    if metadata.depth >= _DECODE_MAX_DEPTH:
+        metadata.encoding_depth_exceeded = True
+        logger.warning(
+            f"Decode depth {metadata.depth} >= {_DECODE_MAX_DEPTH} — "
+            "possible encoding bypass (base64→hex→rot13→...)"
+        )
 
     # A4 SEC-A4-1: Size check (expansion DoS protection)
     if len(text) > _DECODE_MAX_OUTPUT_SIZE:
@@ -1312,11 +1323,25 @@ class CascadeOrchestrator:
         decoded_response, response_metadata = decode_text(response)
         prompt_dos = prompt_metadata.dos_suspect
         response_dos = response_metadata.dos_suspect
+        prompt_depth_exceeded = prompt_metadata.encoding_depth_exceeded
+        response_depth_exceeded = response_metadata.encoding_depth_exceeded
+
+        # DOS suspect (size/timeout) → block (legitimate DoS protection)
         if prompt_dos or response_dos:
             signals.append("decode_dos_suspect")
             injection_blocked = True
             injection_stage = DetectionLevel.L1
             logger.warning("Decode DOS suspect — blocking request")
+        # Encoding depth >3 → force L3 (encoding bypass attempt)
+        elif prompt_depth_exceeded or response_depth_exceeded:
+            signals.append("encoding_depth_exceeded")
+            # Don't block — escalate to L3 for semantic check
+            # This is a legal bypass vector: 4+ layers of encoding
+            injection_blocked = False
+            injection_stage = DetectionLevel.L1
+            logger.warning(
+                "Encoding depth exceeded — forcing L3 semantic check"
+            )
         elif prompt_metadata.chain or response_metadata.chain:
             signals.append("l1_decode_applied")
             if prompt_metadata.chain:
@@ -1335,6 +1360,9 @@ class CascadeOrchestrator:
                 prompt_metadata.depth, response_metadata.depth
             )
             metrics.decode_dos_suspect = prompt_dos or response_dos
+            metrics.encoding_depth_exceeded = (
+                prompt_depth_exceeded or response_depth_exceeded
+            )
             logger.info(
                 f"Decode chain: {'->'.join(all_chain)}, "
                 f"iterations={metrics.decode_iterations}, "
