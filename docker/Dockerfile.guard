@@ -15,9 +15,6 @@ COPY python/configs/ python/configs/
 # Install Python dependencies
 RUN pip install --no-cache-dir -e python/
 
-# Copy ONNX model
-COPY python/promptguard-86m-onnx/ python/promptguard-86m-onnx/
-
 EXPOSE 8000
 
 CMD ["uvicorn", "server.app:app", "--host", "0.0.0.0", "--port", "8000"]

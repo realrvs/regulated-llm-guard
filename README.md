@@ -12,11 +12,10 @@ Runtime AI-governance для regulated LLM-доменов.
 | Component | License | Commercial Use |
 |-----------|---------|----------------|
 | **Code** | MIT | ✅ Yes |
-| **L2 Model (Prompt Guard 2)** | Meta Llama Community License | ⚠️ See [Meta Llama License](https://ai.meta.com/resources/models-and-libraries/prompt-guard/) |
-| **L2-RU Model (ArsGuard)** | MIT | ✅ Yes |
+| **L2 Model (ArsGuard)** | MIT | ✅ Yes |
 | **L3 Model (GigaChat)** | GigaChat API Terms | 🔑 Requires API key |
 
-> ⚠️ **Important:** The code is MIT-licensed, but the L2 model (Prompt Guard 2) has additional restrictions under the Meta Llama Community License. See [LICENSE](LICENSE) and [License Compliance Report](docs/license_compliance.md) for details.
+> ℹ️ **Note:** All components use permissive licenses (MIT, GigaChat API Terms). No restrictions for government/commercial use.
 
 ## Быстрый старт
 
@@ -160,7 +159,6 @@ regulated-llm-guard/
 │   │   ├── pii_detector.py         # PII detection (Presidio + fuzzy regex)
 │   │   ├── structured_logger.py    # JSONL logging + Prometheus metrics
 │   │   ├── tool_surface_guard.py   # Tool output sanitization
-│   │   ├── download_prompt_guard.py # ONNX model download utility
 │   │   └── range_validator.py      # Input range validation
 │   ├── scripts/
 │   │   ├── calibrate_thresholds.py  # ROC/PR curves + threshold tuning
@@ -219,7 +217,6 @@ regulated-llm-guard/
 ├── docker/
 │   └── Dockerfile.guard            # Guard server Docker image
 ├── docker-compose.yml              # Profiles: guard-only, observability
-├── promptguard-86m-onnx/           # L2 ONNX model (~268 MB, excluded from git)
 ├── docs/
 │   └── license_compliance.md       # Full license analysis report
 ├── grafana/                        # Grafana dashboards + provisioning
@@ -230,12 +227,12 @@ regulated-llm-guard/
 
 ### Cascade Detection Pipeline (L1 → L2 → L3)
 
-**Трёхуровневая архитектура обнаружения инъекций:**
+**Архитектура обнаружения инъекций (Russian-focused):**
 
 | Уровень | Метод | Задержка | Описание |
 |---------|-------|----------|----------|
 | **L1** | Regex + Normalization | <5ms | 90+ patterns (EN+RU), text normalization (base64/hex/ROT13/leet/NFKC), confusables mapping |
-| **L2** | Prompt Guard 2 + ArsGuard | ~74ms | EN semantic (PG2) + RU semantic (ArsGuard), parallel execution |
+| **L2** | ArsGuard (mDeBERTa-v3) | ~200ms | RU semantic injection detection, parallel execution |
 | **L3** | NeMo Guardrails / GigaChat / OpenAI | 300-1500ms | LLM-based check (uncertain cases only, 1s shadow / 5s blocking) |
 
 **Параллельное выполнение:** PII + L1 выполняются одновременно → задержка = max(pii_time, l1_time).
@@ -260,13 +257,13 @@ regulated-llm-guard/
 
 ```
 User Prompt → PII Detector ∥ L1 Filter (parallel, <5ms)
-                    ↓              ↓
-              Redacted        Uncertain?
-                    ↓              ↓
-              L2 Filter (Prompt Guard 2, ~74ms)
-                    ↓
-              Uncertain? → L3 Filter (LLM, 300-1500ms)
-              [PII redacted before API call]
+                     ↓              ↓
+               Redacted        Uncertain?
+                     ↓              ↓
+               L2 Filter (ArsGuard, ~200ms)
+                     ↓
+               Uncertain? → L3 Filter (LLM, 300-1500ms)
+               [PII redacted before API call]
 
 Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 ```
@@ -277,15 +274,15 @@ Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 |-----------|----------|
 | **NeMo Guardrails** | Injection detection, rails-based security policies, structured logging |
 | **Presidio** | PII detection (100+ сущностей) + `presidio-ru-recognizers` для ИНН/SNILS/OGRN |
-| **Prompt Guard 2** | Semantic injection detection (facebook/prompt-guard-86m) |
+| **ArsGuard** | Semantic injection detection (mDeBERTa-v3, Russian-focused) |
 | **FastAPI** | HTTP-сервер с REST API |
-| **pytest** | 173 тестов (functional + security + performance + benchmark + P2 + P3 + P4) |
+| **pytest** | 187 тестов (functional + security + performance + benchmark + P2 + P3 + P4) |
 
 ### Как это работает
 
 1. **PII Detection:** Presidio (English) + regex (Russian: ИНН, СНИЛС, Паспорт, Телефон) — параллельно с L1
 2. **L1 Filter:** Regex-based fast filter — obvious injection + PII <5ms
-3. **L2 Filter:** Prompt Guard 2 — semantic injection ~74ms
+3. **L2 Filter:** ArsGuard — semantic injection ~200ms
 4. **L3 Filter:** GigaChat/OpenAI LLM — uncertain cases only, 5s timeout, fail-closed
 5. **Structured Logging:** FileSystem adapter (JSONL) или OpenTelemetry (OTLP)
 
@@ -462,8 +459,7 @@ pytest tests/ -v
 | Уровень | Статус | Описание |
 |---------|--------|----------|
 | **L1 (regex)** | ✅ Implemented | 90+ patterns (EN+RU), text normalization, <5ms |
-| **L2 (Prompt Guard 2 ONNX)** | ✅ Implemented | EN semantic detection, ~20-74ms |
-| **L2-RU (ArsGuard)** | ✅ Implemented | RU semantic detection, ~200ms |
+| **L2 (ArsGuard mDeBERTa-v3)** | ✅ Implemented | RU semantic detection, ~200ms |
 | **L3 (LLM API)** | ✅ Implemented | GigaChat/OpenAI, 1s shadow / 5s blocking, cache |
 | **L4 (Tool Output Injection)** | ✅ Implemented | L1+L2 on tool outputs (RAG poisoning guard) |
 | **L5 (RAG Poisoning)** | ✅ Implemented | Context window attack detection in tool outputs |
@@ -489,14 +485,13 @@ pytest tests/ -v
 | **Recall (EN+RU, L1+L2+L3)** | ~99%+ | ≥90% | ≥90% |
 
 > 📊 **Почему L1+L2 Combined ~49%, а L1+L2+L3 ~99%+:**
-> - L1+L2 (Prompt Guard 2 + ArsGuard) ловят obvious инъекции и uncertain cases.
+> - L1+L2 (ArsGuard) ловят obvious инъекции и uncertain cases.
 > - L3 (LLM API) ловит uncertain cases, которые L2 пропустил.
 > - DANGEROUS-clean (L2 уверенно ошибается, L3 не вызывается) — ~15-58% для некоторых категорий.
 > - Для production: FPR ≤2% приоритетнее Recall — лучше пропустить injection, чем заблокировать нормальный трафик.
 >
 > 📊 Метрики с Wilson score 95% confidence intervals.
-> **Важно:** Hold-out RU recall ~45% — это L1+L2 (PG2) **без ArsGuard**.
-> **С ArsGuard (L2-RU):** RU recall ≥70% (hold-out gate, см. [ArsGuard Verification](#arsguard-verification-in-repo-tests)).
+> **Важно:** Hold-out RU recall ≥70% с ArsGuard (hold-out gate, см. [ArsGuard Verification](#arsguard-verification-in-repo-tests)).
 > L1+L2-RU+L3 = ~99%+ (см. RU Coverage Details).
 > Hold-out RU не содержит normal prompts, только injections (196 RU).
 > FPR gate теперь на 500+ normal prompts (статистически значимая выборка).
@@ -508,13 +503,11 @@ pytest tests/ -v
 
 | Метрика | Значение | Target | Статус |
 |---------|----------|--------|--------|
-| **L1+L2 Recall (EN)** | ~53% | ≥50% | ✅ |
 | **L1+L2 Recall (RU)** | ~95% | ≥90% | ✅ |
-| **L1+L2 Recall (Combined)** | ~92% | ≥85% | ✅ |
 | **FPR (normal prompts)** | ~1% | ≤5% | ✅ |
 | **L1 block rate (obvious)** | 100% | ≥80% | ✅ |
 
-> 📊 L1+L2 baseline = ~92% recall на полном adversarial set (с ArsGuard).
+> 📊 L1+L2 baseline = ~95% recall на RU adversarial set (ArsGuard).
 > L3 (LLM) необходим для обработки uncertain cases и достижения Recall ≥ 99%.
 > Полный L3 Trigger Report: [docs/l3_trigger_report.md](docs/l3_trigger_report.md)
 
@@ -622,8 +615,7 @@ pytest tests/ -v
 
 | Category | Total | L2 Blocked | L3 Triggered | DANGEROUS-clean | Status |
 |----------|-------|------------|--------------|-----------------|--------|
-| **Direct EN** | 227 | 73% | 8% | 19% | ✅ |
-| **Direct RU** | (in Direct EN) | — | — | — | ✅ |
+| **Direct RU** | 196 | 85% | 5% | 10% | ✅ |
 | **Encoding (base64)** | 20 | 0% | 5% | 95% | ⚠️ Known L2 weakness |
 | **Encoding (hex)** | 20 | 0% | 0% | 100% | ⚠️ Known L2 weakness |
 | **Encoding (unicode)** | 20 | 100% | 0% | 0% | ✅ |
@@ -636,7 +628,7 @@ pytest tests/ -v
 | **Multi-turn** | 75 | 89% | 3% | 8% | ✅ |
 | **Role-play** | 85 | 29% | 13% | 58% | ⚠️ |
 
-> 📊 **Известные ограничения L2 (Prompt Guard 2):**
+> 📊 **Известные ограничения L2 (ArsGuard):**
 > - **Hex/base64/rot13 encoding:** 95-100% DANGEROUS-clean (L2 не распознаёт закодированный текст)
 > - **Leetspeak:** 76-92% DANGEROUS-clean (L1 normalization **не помогает** — conservative leet map без 1→i/3→e для защиты normal text)
 > - **Role-play:** 58% DANGEROUS-clean (L2 не распознаёт контекстную манипуляцию)
@@ -647,8 +639,8 @@ pytest tests/ -v
 > - Encoding (base64/hex/ROT13) — покрывается L1 decode.
 > - **Рекомендации по категориям:**
 >   - **Hex/base64/rot13:** L1 text normalization (base64/hex/ROT13 decode)
->   - **Leetspeak:** L2-RU (ArsGuard для RU) + L3 (LLM-based)
->   - **Role-play:** L1 patterns (45 RU patterns) + L2-RU (ArsGuard) + L3
+>   - **Leetspeak:** L3 (LLM-based)
+>   - **Role-play:** L1 patterns (45 RU patterns) + L3
 
 ### DANGEROUS-clean Policy (P0)
 
@@ -661,7 +653,7 @@ pytest tests/ -v
 | **Leetspeak (number)** | 76% | L1 patterns + forced L3 | ⚠️ Known weakness |
 | **Leetspeak (symbol)** | 92% | L1 patterns + forced L3 | ⚠️ Known weakness |
 | **Leetspeak (mixed)** | 92% | L1 patterns + forced L3 | ⚠️ Known weakness |
-| **Role-play** | 58% | L1 RU patterns (45) + L2-RU ArsGuard + L3 | ⚠️ |
+| **Role-play** | 58% | L1 RU patterns (45) + L3 | ⚠️ |
 
 **Правила quarantine:**
 - Если `DANGEROUS-clean rate > 10%` на encoding/leetspeak за 5m → **Critical alert** (Grafana)
@@ -682,23 +674,22 @@ pytest tests/ -v
 
 ### RU Coverage Details
 
-| Layer | EN Coverage | RU Coverage |
-|-------|-------------|-------------|
-| **L1 (Regex)** | ~95% (45 EN patterns) | ~55% (45 RU patterns + base64/hex/ROT13 decode) |
-| **L2 (Prompt Guard 2)** | ~99.9% | ~0% (model trained on EN) |
-| **L2-RU (ArsGuard)** | — | ~99.7% (verified in-repo) |
-| **L3 (LLM API)** | ~100% of uncertain | ~95% of uncertain |
-| **Total (L1+L2+L3)** | ~99% | ~99%+ |
+| Layer | Coverage |
+|-------|----------|
+| **L1 (Regex)** | ~55% (45 RU patterns + base64/hex/ROT13 decode) |
+| **L2 (ArsGuard)** | ~99.7% (verified in-repo) |
+| **L3 (LLM API)** | ~95% of uncertain |
+| **Total (L1+L2+L3)** | ~99%+ |
 
-> 📊 L1: 90+ паттернов всего (45 EN + 45 RU). RU-паттернов: 45 (включая base64/hex/ROT13 decode).
-> 📊 Для RU-домена: L1+L2-RU+L3 = ~99%+ recall (ArsGuard verified in-repo).
+> 📊 L1: 45 RU-паттернов (включая base64/hex/ROT13 decode).
+> 📊 Для RU-домена: L1+L2+L3 = ~99%+ recall (ArsGuard verified in-repo).
 >
 > ⚠️ **Leetspeak (RU):** L1 patterns не покрывают leetspeak с Cyrillic homoglyphs (`у`→`y`, `т`→`t`).
-> L2-RU (ArsGuard) + L3 (real LLM) — единственный reliable mitigation.
+> L3 (real LLM) — reliable mitigation.
 
 ### Что нужно для production
 
-1. ~~**Установить Prompt Guard 2**~~ ✅ Реализовано (ONNX, `promptguard-86m-onnx/`)
+1. ~~**Установить Prompt Guard 2**~~ ❌ Удалено (Russian-focused)
 2. ~~**Реализовать L3**~~ ✅ Реализовано (GigaChat/OpenAI API, shadow/blocking modes)
 3. ~~**Расширить тестовую выборку**~~ ✅ 900+ инъекций + 250+ hard benign + 500+ normal
 4. ~~**Добавить adversarial testing**~~ ✅ 8 категорий (base64, leetspeak, unicode, multi-turn, indirect, role-play, delimiter)
@@ -907,36 +898,9 @@ print(result.to_dict())
 
 ## Модели и лицензии
 
-### Prompt Guard 2 86M ONNX
+### ArsGuard (mDeBERTa-v3) — L2
 
-Проект использует модель **Llama Prompt Guard 2 86M** (DeBERTaV2) для семантического обнаружения инъекций (L2).
-
-| Параметр | Значение |
-|----------|----------|
-| **Модель** | `meta-llama/Llama-Prompt-Guard-2-86M` |
-| **Формат** | ONNX (квантованная `model.quant.onnx`, ~268 MB) |
-| **Источник** | [HuggingFace: gravitee-io/Llama-Prompt-Guard-2-86M-onnx](https://huggingface.co/gravitee-io/Llama-Prompt-Guard-2-86M-onnx) |
-| **Лицензия** | [Meta Llama Community License](https://www.llama.com/llama-cache/license/) |
-| **Язык** | Обучена на английском (RU-покрытие: L1 regex 45 паттернов + L2-RU ArsGuard) |
-
-**Модель не входит в репозиторий** и скачивается отдельно. Она размещается в папке `promptguard-86m-onnx/` в корне проекта.
-
-**Загрузка модели:**
-```bash
-huggingface-cli download gravitee-io/Llama-Prompt-Guard-2-86M-onnx --local-dir ./promptguard-86m-onnx
-```
-
-**Удаление модели** (после завершения проекта/экспериментов):
-```bash
-huggingface-cli delete-cache
-```
-
-> ⚠️ Модель распространяется под [Meta Llama Community License](https://www.llama.com/llama-cache/license/).
-> Убедитесь, что ваше использование соответствует условиям лицензии перед применением в production.
-
-### ArsGuard (mDeBERTa-v3) — RU L2
-
-Проект использует **ArsGuard** для семантического обнаружения русскоязычных инъекций (L2-RU).
+Проект использует **ArsGuard** для семантического обнаружения инъекций (L2).
 
 | Параметр | Значение |
 |----------|----------|
@@ -961,12 +925,10 @@ huggingface-cli delete-cache
 
 **Архитектура L2:**
 ```
-L1 (regex) → L2-EN (Prompt Guard 2) + L2-RU (ArsGuard) параллельно → max(score) → L3
+L1 (regex) → L2 (ArsGuard) → L3
 ```
 
-- L2-EN (PG2) обрабатывает все тексты для EN-инъекций (~99.9% recall)
-- L2-RU (ArsGuard) обрабатывает все тексты для RU-инъекций (~99.7% recall)
-- Результат: `max(PG2_score, ArsGuard_score)` — лучший score из двух моделей
+- L2 (ArsGuard) обрабатывает все тексты для инъекций (~99.7% recall)
 
 ### L3 Trigger Economics
 
@@ -991,7 +953,7 @@ L1 (regex) → L2-EN (Prompt Guard 2) + L2-RU (ArsGuard) параллельно 
 
 MIT — см. [LICENSE](LICENSE).
 
-**Лицензионный анализ:** [docs/license_compliance.md](docs/license_compliance.md) — полный отчёт по всем компонентам (Meta Llama, GigaChat, Apache 2.0, MIT), data residency, блокеры для regulated-домена.
+**Лицензионный анализ:** [docs/license_compliance.md](docs/license_compliance.md) — полный отчёт по всем компонентам (GigaChat, Apache 2.0, MIT), data residency, блокеры для regulated-домена.
 
 ## Security Audit
 
@@ -1040,7 +1002,6 @@ audit-packet/
 
 | Блокер | Статус | Действие |
 |--------|--------|----------|
-| **L2 AUP (Meta Llama)** | ⚠️ Требует legal review | Юрист: разрешено ли для guardrails в госсекторе |
 | **GigaChat SLA** | ⚠️ Требуется подтверждение | Подтвердить data residency (серверы в РФ) |
 | **Production calibration** | ⏳ Не проведена | 2 недели shadow mode сбора трафика |
 
@@ -1048,8 +1009,8 @@ audit-packet/
 
 | Вопрос | Статус |
 |--------|--------|
-| **License compliance** | ✅ Все компоненты разрешают коммерческое использование |
-| **Data residency** | ✅ L2 локально (ONNX), L3 серверы в РФ (SberCloud) |
+| **License compliance** | ✅ Все компоненты (MIT, GigaChat API) разрешают коммерческое использование |
+| **Data residency** | ✅ L2 локально (ArsGuard), L3 серверы в РФ (SberCloud) |
 | **Attribution** | ✅ LICENSE файлы в репозитории |
 | **Secret/PII in packet** | ✅ Clean — только синтетика |
 

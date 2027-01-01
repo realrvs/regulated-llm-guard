@@ -28,7 +28,6 @@ logs/
 *.log
 
 # Model files (large binaries)
-promptguard-86m-onnx/
 *.onnx
 *.safetensors
 

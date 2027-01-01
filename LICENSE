@@ -26,11 +26,10 @@ SOFTWARE.
 
 This repository includes third-party models with separate licenses:
 
-### L2 Model: Prompt Guard 2 (facebook/prompt-guard-86m)
-- **License:** Meta Llama Community License
-- **Source:** https://huggingface.co/facebook/prompt-guard-86m
-- **Commercial Use:** Subject to Meta Llama Community License restrictions
-- **Details:** https://ai.meta.com/resources/models-and-libraries/prompt-guard/
+### L2 Model: ArsGuard (arsentev-ai/arsguard)
+- **License:** MIT
+- **Source:** https://huggingface.co/arsentev-ai/arsguard
+- **Commercial Use:** ✅ Allowed (MIT License)
 
 ### L3 Model: GigaChat
 - **License:** GigaChat API Terms of Service

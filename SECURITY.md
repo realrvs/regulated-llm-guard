@@ -42,7 +42,7 @@ We take security seriously. If you discover a security vulnerability, please rep
 - PII data leakage (prompt/response not properly redacted before L3 API)
 - Injection filter bypass (L1/L2/L3 cascade evasion)
 - Authentication bypass in HTTP service (`/check` endpoint)
-- Prompt injection attacks against L2 models (Prompt Guard 2, ArsGuard)
+- Prompt injection attacks against L2 model (ArsGuard)
 - Prompt injection attacks against L3 API (GigaChat)
 - Cache poisoning (L3 cache bypass via PII)
 - Encoding-based injection bypass (double encoding, homoglyphs)
@@ -60,7 +60,7 @@ We take security seriously. If you discover a security vulnerability, please rep
 | Tier | Component | Latency | Purpose |
 |------|-----------|---------|---------|
 | **L1** | Regex + Normalization | <5ms | 90+ patterns (EN+RU), text normalization (base64/hex/ROT13/leet/NFKC) |
-| **L2** | Prompt Guard 2 + ArsGuard | ~74ms | EN semantic (PG2) + RU semantic (ArsGuard), parallel execution |
+| **L2** | ArsGuard (mDeBERTa-v3) | ~200ms | Semantic injection detection (RU-focused) |
 | **L3** | GigaChat API | 300-1500ms | LLM-based check (uncertain cases only, 1s shadow / 5s blocking) |
 
 **Flow:**
@@ -175,17 +175,16 @@ We take security seriously. If you discover a security vulnerability, please rep
 
 - **Confusables mapping:** Cyrillic `аеорсух` → Latin `aepcxy` in normalize_text()
 - **Full Latin homoglyph attacks:** caught by L1 EN patterns after normalization
-- **Mixed Cyrillic+Latin homoglyph attacks:** caught by L2 semantic model (Prompt Guard 2 + ArsGuard)
+- **Mixed Cyrillic+Latin homoglyph attacks:** caught by L2 semantic model (ArsGuard)
 - **Partial normalization:** only аеорсух mapped (not all Cyrillic), mixed text may slip L1 but caught by L2
 
 ## License & Compliance
 
-### L2 Model (Prompt Guard 2)
+### L2 Model (ArsGuard)
 
-- **License:** Meta Llama Community License
-- **AUP:** Prohibits use for developing competitor models
-- **Status:** ⚠️ Requires legal review for government sector use
-- **Data residency:** ✅ Local (ONNX model, no API calls)
+- **License:** MIT (mDeBERTa-v3)
+- **Commercial Use:** ✅ Allowed
+- **Data residency:** ✅ Local (pip install, no API calls)
 
 ### L3 Model (GigaChat)
 

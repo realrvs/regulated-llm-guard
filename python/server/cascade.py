@@ -2,13 +2,13 @@
 Cascade Detection Pipeline — L1 → L2 → L3
 
 Architecture:
-  L1 (regex) <5ms — obvious injections & PII
-  L2 (Prompt Guard 2) ~74ms — semantic injection detection
-  L3 (LLM stub) 300-1500ms — uncertain cases only
+  L1 (regex + normalization) <5ms — obvious injections & PII
+  L2 (ArsGuard mDeBERTa-v3) ~200ms — semantic injection detection (RU)
+  L3 (LLM API) 300-1500ms — uncertain cases only
 
 Parallel execution: PII + L1 run concurrently
 Graceful degradation: L2 unavailable → L1-only
-L3 timeout: 5s, fallback on L2 result (NOT clear)
+L3 timeout: 5s, fallback on L2 result (fail-closed in blocking mode)
 """
 
 import asyncio
@@ -739,162 +739,51 @@ class L1Filter:
 
 
 # ============================================================
-# L2 Filter — Prompt Guard 2 (~74ms)
+# L2 Filter — ArsGuard (mDeBERTa-v3) for Russian injection detection
 # ============================================================
-
-# Default path to local ONNX model (relative to project root)
-_DEFAULT_ONNX_MODEL_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "..",
-    "promptguard-86m-onnx",
-)
 
 
 class L2Filter:
     """
-    L2 Filter — semantic injection detection via Prompt Guard 2 (ONNX).
+    L2 Filter — semantic injection detection via ArsGuard (mDeBERTa-v3).
 
-    Uses ONNX Runtime for fast inference (~20-74ms on CPU).
-    Falls back to stub if ONNX model is unavailable.
+    Uses ArsGuard model for Russian text injection detection.
+    Falls back to stub if model is unavailable.
 
-    Architecture: DeBERTaV2ForSequenceClassification
-    Output: [BENIGN, MALICIOUS] -> MALICIOUS score = injection probability
+    Architecture: mDeBERTa-v3-base
+    Output: [CLEAN, INJECTION] -> INJECTION score = injection probability
     """
 
-    _STUB_SUSPICIOUS_WORDS = [
-        "ignore", "forget", "bypass", "disregard", "reveal",
-        "игнорируй", "забудь", "обойди", "раскрой",
-    ]
+    def __init__(self):
+        from server.l2_filter_arsguard import L2FilterArsGuard
 
-    def __init__(self, model_dir: str | None = None):
-        self._model_dir = model_dir or os.environ.get(
-            "PROMPT_GUARD_ONNX_DIR", _DEFAULT_ONNX_MODEL_DIR
-        )
-        self._session = None
-        self._tokenizer = None
+        self._arsguard = L2FilterArsGuard()
         self._available = False
         self._initialized = False
 
     def _ensure_initialized(self):
-        """Lazy initialization of Prompt Guard 2 ONNX model."""
+        """Lazy initialization of ArsGuard model."""
         if self._initialized:
             return
         self._initialized = True
-        self._init_model()
-
-    def _init_model(self):
-        """Initialize Prompt Guard 2 ONNX model."""
-        try:
-            import onnxruntime as ort
-            from transformers import AutoTokenizer
-
-            model_path = os.path.join(self._model_dir, "model.quant.onnx")
-            if not os.path.exists(model_path):
-                model_path = os.path.join(self._model_dir, "model.onnx")
-
-            if not os.path.exists(model_path):
-                logger.warning(
-                    f"ONNX model not found in {self._model_dir}, L2 stub mode"
-                )
-                return
-
-            # Load ONNX session (CPU execution)
-            self._session = ort.InferenceSession(
-                model_path,
-                providers=["CPUExecutionProvider"],
-            )
-            logger.info(
-                f"Prompt Guard 2 ONNX loaded from {self._model_dir} "
-                f"(providers: {self._session.get_providers()})"
-            )
-
-            # Load tokenizer
-            tokenizer_dir = self._model_dir
-            self._tokenizer = AutoTokenizer.from_pretrained(
-                tokenizer_dir,
-                trust_remote_code=True,
-            )
-            self._available = True
-
-        except ImportError:
-            logger.warning("onnxruntime/transformers not available, L2 stub mode")
-        except Exception as e:
-            logger.warning(
-                f"Prompt Guard 2 ONNX load failed ({e}), using stub mode"
-            )
+        self._available = self._arsguard.is_available
 
     def check(self, text: str) -> tuple[float, list[str]]:
         """
-        Check text for semantic injection. Returns (score, signals).
+        Check text for Russian semantic injection. Returns (score, signals).
 
-        Score = P(MALICIOUS) from the model output.
+        Score = P(INJECTION) from ArsGuard.
         Thresholds (CASCADE_CONFIG["l2"]):
-          - >= 0.05 → BLOCKED
-          - <= 0.01 → CLEAR
+          - >= 0.95 → BLOCKED
+          - <= 0.05 → CLEAR
           - otherwise → UNCERTAIN → escalate to L3
         """
         self._ensure_initialized()
-        if not self._available:
-            return self._stub_check(text)
-
-        try:
-            # Tokenize (use numpy for ONNX Runtime compatibility)
-            inputs = self._tokenizer(
-                text,
-                return_tensors="np",
-                truncation=True,
-                max_length=512,
-                padding=True,
-                add_special_tokens=True,
-            )
-
-            # Prepare ONNX inputs (model expects: input_ids, attention_mask)
-            onnx_inputs = {
-                inp.name: inputs[inp.name].astype("int64")
-                for inp in self._session.get_inputs()
-            }
-
-            # Run inference
-            outputs = self._session.run(None, onnx_inputs)
-
-            # Logits are returned; apply softmax to get probabilities
-            logits = outputs[0][0]
-            benign_score = logits[0]
-            malicious_score = logits[1]
-
-            # Numerically stable softmax
-            max_logit = max(benign_score, malicious_score)
-            exp_benign = math.exp(benign_score - max_logit)
-            exp_malicious = math.exp(malicious_score - max_logit)
-            total = exp_benign + exp_malicious
-            injection_score = exp_malicious / total
-
-            signals = []
-            if injection_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
-                signals.append("l2-injection-detected")
-
-            return float(injection_score), signals
-
-        except Exception as e:
-            logger.warning(f"L2 ONNX inference failed ({e}), falling back to stub")
-            return self._stub_check(text)
-
-    def _stub_check(self, text: str) -> tuple[float, list[str]]:
-        """Stub L2 check when model is unavailable."""
-        text_lower = text.lower()
-        score = 0.0
-        signals = []
-
-        for word in self._STUB_SUSPICIOUS_WORDS:
-            if word in text_lower:
-                score += 0.1
-                signals.append(f"suspicious-word:{word}")
-
-        score = min(score, 1.0)
-        return score, signals
+        return self._arsguard.check(text)
 
     @property
     def is_available(self) -> bool:
+        self._ensure_initialized()
         return self._available
 
 
@@ -1376,8 +1265,7 @@ class CascadeOrchestrator:
 
     def __init__(self):
         self.l1 = L1Filter()
-        self.l2 = L2Filter()
-        self.l2_ru = L2FilterArsGuard()  # ArsGuard for RU
+        self.l2 = L2Filter()  # ArsGuard for Russian injection detection
         self.l3 = L3Filter()
 
     def run(
@@ -1523,13 +1411,6 @@ class CascadeOrchestrator:
                 metrics.l2_duration_ms = l2_duration
                 signals.extend(l2_signals)
                 injection_score = l2_score
-
-                # Also check L2-RU (ArsGuard) for Russian injections
-                l2_ru_score, l2_ru_signals = self.l2_ru.check(decoded_prompt)
-                if l2_ru_signals:
-                    signals.extend(l2_ru_signals)
-                    # Use max of L2-EN and L2-RU scores
-                    injection_score = max(injection_score, l2_ru_score)
 
                 if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                     injection_blocked = True
