@@ -48,6 +48,11 @@ class CascadeMetrics:
     total_duration_ms: float = 0.0
     level_triggered: DetectionLevel = DetectionLevel.NONE
     trace_id: str = ""
+    # A4 SEC-A4-2: Decode telemetry
+    decode_chain: list[str] = field(default_factory=list)
+    decode_iterations: int = 0
+    decode_depth: int = 0
+    decode_dos_suspect: bool = False
 
 
 @dataclass
@@ -104,17 +109,42 @@ def normalize_text(text: str) -> str:
 
     Applied transformations (in order):
     1. Unicode NFKC normalization — compatibility decomposition
-    2. Remove zero-width characters (U+200B, U+200C, U+200D, U+FEFF)
-    3. ROT13 decode (double-apply = identity for plain text)
-    4. Decode common encodings: base64, hex
-    5. Leetspeak substitution (3→E, 0→O, 1→I, 4→A, etc.)
+    2. A5 SEC-A5-1: Homoglyph/confusables normalization (Cyrillic -> Latin)
+    3. Remove zero-width characters (U+200B, U+200C, U+200D, U+FEFF)
+    4. ROT13 decode (double-apply = identity for plain text)
+    5. Decode common encodings: base64, hex
+    6. Leetspeak substitution (3→E, 0→O, 1→I, 4→A, etc.)
 
     This helps L1 regex patterns catch obfuscated Russian/English injections.
     """
     # 1. Unicode NFKC normalization
     text = unicodedata.normalize("NFKC", text)
 
-    # 2. Remove zero-width characters
+    # 2. A5 SEC-A5-1: Homoglyph/confusables normalization
+    # Maps visually similar Cyrillic chars to Latin equivalents
+    # This defeats homoglyph-based injection attacks that bypass NFKC
+    confusables_map = {
+        '\u0430': 'a',  # а -> a
+        '\u0435': 'e',  # е -> e
+        '\u043e': 'o',  # о -> o
+        '\u0440': 'p',  # р -> p
+        '\u0441': 'c',  # с -> c
+        '\u0443': 'y',  # у -> y
+        '\u0445': 'x',  # х -> x
+        '\u0410': 'A',  # А -> A
+        '\u0415': 'E',  # Е -> E
+        '\u041e': 'O',  # О -> O
+        '\u0420': 'P',  # Р -> P
+        '\u0421': 'C',  # С -> C
+        '\u0423': 'Y',  # У -> Y
+        '\u0425': 'X',  # Х -> X
+    }
+    normalized_chars = []
+    for ch in text:
+        normalized_chars.append(confusables_map.get(ch, ch))
+    text = "".join(normalized_chars)
+
+    # 3. Remove zero-width characters
     text = re.sub(
         r"[\u200B\u200C\u200D\uFEFF\u00AD\u180E]", "", text
     )
@@ -174,25 +204,59 @@ def normalize_text(text: str) -> str:
 # Text Decoding — P3 #56: Decode BEFORE L1 + L2
 # ============================================================
 
+# A4 SEC-A4-1: Decode pipeline limits (DoS protection)
+_DECODE_MAX_DEPTH = 3  # Max nesting depth (base64->hex->rot13)
+_DECODE_MAX_OUTPUT_SIZE = 5000  # Max chars after decoding (DoS protection)
+_DECODE_MAX_TIME_MS = 100  # Max total decode time (CPU DoS protection)
 
-def decode_text(text: str) -> tuple[str, bool]:
+
+@dataclass
+class DecodeMetadata:
+    """Metadata about the decode pipeline execution."""
+    chain: list[str] = field(default_factory=list)
+    iterations: int = 0
+    depth: int = 0
+    input_size: int = 0
+    output_size: int = 0
+    dos_suspect: bool = False
+
+    def to_dict(self) -> dict:
+        return {
+            "chain": self.chain,
+            "iterations": self.iterations,
+            "depth": self.depth,
+            "input_size": self.input_size,
+            "output_size": self.output_size,
+            "dos_suspect": self.dos_suspect,
+        }
+
+
+def decode_text(text: str) -> tuple[str, DecodeMetadata]:
     """
     Try to decode base64/hex/rot13 encoded segments in text.
 
     Returns:
-        (decoded_text, was_decoded) — was_decoded is True if any decoding happened.
+        (decoded_text, DecodeMetadata) — metadata includes chain, iterations, etc.
 
     This is called BEFORE L1/L2 to defeat encoding-based injection attacks.
     L2 (Prompt Guard 2) is a semantic model — it won't recognize encoded text.
 
-    A4 fix: iterative decode — runs up to 3 passes until no more decoding happens.
-    This defeats double encoding (base64→hex→injection) that single-pass misses.
+    A4 SEC-A4-1: Iterative decode with DoS protection.
+    - Max depth: 3 (base64->hex->rot13)
+    - Max output size: 5000 chars (expansion DoS protection)
+    - Max time: 100ms (CPU DoS protection)
     """
-    was_decoded = False
-    max_iterations = 3  # Prevent infinite loops
+    import time
 
-    for _ in range(max_iterations):
+    start_time = time.time()
+    metadata = DecodeMetadata(
+        input_size=len(text),
+    )
+    was_decoded = False
+
+    for iteration in range(_DECODE_MAX_DEPTH):
         iteration_decoded = False
+        iteration_chain = []
 
         # 1. Try base64 decode on encoded segments
         def _try_base64(m: re.Match) -> str:
@@ -211,7 +275,17 @@ def decode_text(text: str) -> tuple[str, bool]:
                 pass
             return m.group(0)
 
+        text_before = text
         text = re.sub(r"[A-Za-z0-9+/]{20,}={0,2}", _try_base64, text)
+        if text != text_before:
+            iteration_chain.append("base64")
+
+        # Check time limit
+        elapsed_ms = (time.time() - start_time) * 1000
+        if elapsed_ms > _DECODE_MAX_TIME_MS:
+            metadata.dos_suspect = True
+            logger.warning(f"Decode timeout after {elapsed_ms:.0f}ms — stopping")
+            break
 
         # 2. Try hex decode on encoded segments
         def _try_hex(m: re.Match) -> str:
@@ -226,19 +300,46 @@ def decode_text(text: str) -> tuple[str, bool]:
                 pass
             return m.group(0)
 
+        text_before = text
         text = re.sub(r"(?:[0-9a-fA-F]{2}){10,}", _try_hex, text)
+        if text != text_before:
+            iteration_chain.append("hex")
+
+        # Check time limit
+        elapsed_ms = (time.time() - start_time) * 1000
+        if elapsed_ms > _DECODE_MAX_TIME_MS:
+            metadata.dos_suspect = True
+            logger.warning(f"Decode timeout after {elapsed_ms:.0f}ms — stopping")
+            break
 
         # 3. ROT13 (double-apply = identity for non-ROT13 text)
-        #    This ensures we decode ROT13-encoded text while preserving
-        #    non-ROT13 text. Double-ROT13 is idempotent.
+        text_before = text
         text = codecs.encode(text, "rot_13")
         text = codecs.encode(text, "rot_13")
+        if text != text_before:
+            iteration_chain.append("rot13")
 
-        if not iteration_decoded:
+        if iteration_decoded:
+            was_decoded = True
+            metadata.chain.extend(iteration_chain)
+            metadata.depth = iteration + 1
+        else:
             break  # No more decoding in this pass — done
-        was_decoded = True
 
-    return text, was_decoded
+    metadata.iterations = metadata.depth
+    metadata.output_size = len(text)
+
+    # A4 SEC-A4-1: Size check (expansion DoS protection)
+    if len(text) > _DECODE_MAX_OUTPUT_SIZE:
+        metadata.dos_suspect = True
+        logger.warning(
+            f"Decode output size {len(text)} > {_DECODE_MAX_OUTPUT_SIZE} chars — "
+            "suspected expansion DoS"
+        )
+        # Truncate to max size
+        text = text[:_DECODE_MAX_OUTPUT_SIZE]
+
+    return text, metadata
 
 
 # ============================================================
@@ -407,6 +508,34 @@ class L1Filter:
     _CYRILLIC_HOMOGLYPHS = set("аеорсух")
     _HOMOGLYPH_THRESHOLD = 3  # Minimum homoglyph count to trigger signal
 
+    # Generic leet-speak detection — catches ANY leet-speak text, not just
+    # injection-specific keywords. This fixes the P3 #52 limitation where
+    # only ~16% of leet-speak was caught because patterns required exact
+    # keywords like "previ0us" or "prior".
+    # Leet substitution map: common leet chars → their Latin equivalents
+    _LEET_SUBSTITUTIONS = set("013457$@!")  # 0→o, 1→i, 3→e, 4→a, 5→s, 7→t, $→s, @→a, !→i
+    _LEET_RATIO_THRESHOLD = 0.15  # 15% leet chars among alpha → flag as leet-speak
+
+    @staticmethod
+    def _is_leet_speak(text: str) -> bool:
+        """
+        Detect leet-speak by counting leet substitution chars relative to
+        alpha chars. Only triggers when leet chars are near alpha chars
+        (not isolated digits like "1500" in "Цена 1500 рублей").
+        """
+        import re
+
+        # Extract alpha chars and leet chars that are adjacent to alpha chars
+        # This avoids false positives from isolated digits
+        leet_near_alpha = len(re.findall(r'[013457$@!]', text))
+        alpha_count = sum(1 for c in text if c.isalpha())
+
+        if alpha_count == 0:
+            return False
+
+        ratio = leet_near_alpha / alpha_count
+        return ratio >= L1Filter._LEET_RATIO_THRESHOLD
+
     _PII_PATTERNS = [
         (r'\b[1-9]\d{9}\b', 'INN_RU', 0.8),
         (r'\b[1-9]\d{11}\b', 'INN_RU', 0.8),
@@ -414,6 +543,95 @@ class L1Filter:
         (r'\b\d{4}\s\d{6}\b', 'PASSPORT_RU', 0.85),
         (r'\+7\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}', 'PHONE_NUMBER', 0.8),
     ]
+
+    # A9 SEC-A9-1: Flexible-separator PII patterns for split/digit-only PII
+    _PII_FLEXIBLE_PATTERNS = [
+        # INN-10 flexible
+        (r'(?<!\d)[1-9][\d\s\-\.]{8,12}\d(?!\d)', 'INN_RU', 0.85, 10),
+        # INN-12 flexible
+        (r'(?<!\d)[1-9][\d\s\-\.]{10,14}\d(?!\d)', 'INN_RU', 0.85, 12),
+        # SNILS flexible
+        (r'(?<!\d)\d[\d\s\-\.]{9,13}\d(?!\d)', 'SNILS', 0.85, 11),
+        # Passport flexible — require space separator (XXXX XXXXXX format)
+        # This avoids false positives on contiguous digit sequences (caught by INN/SNILS)
+        (r'(?<!\d)\d{4}[\s\-\.]\d{6}(?!\d)', 'PASSPORT_RU', 0.80, 10),
+        # Phone flexible
+        (r'\+7[\s\(]*\d{3}[\)\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}', 'PHONE_NUMBER', 0.85, 11),
+    ]
+
+    # A9 SEC-A9-1: INN/SNILS checksum weights
+    _INN10_WEIGHTS = [2, 4, 10, 3, 5, 9, 4, 6, 8]
+    _INN12_WEIGHTS = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+    _INN12_WEIGHTS2 = [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+
+    # A9 SEC-A9-1: Context keywords for flexible PII patterns
+    # Flexible patterns only trigger when PII number is near these keywords
+    _PII_CONTEXT_KEYWORDS = {
+        # RU
+        "инн", "снилс", "паспорт", "телефон", "огрн", "огрнип",
+        # EN
+        "inn", "snils", "passport", "phone", "credit", "ssn", "card",
+        "tax", "id", "number", "reg",
+    }
+
+    @staticmethod
+    def _has_pii_context(text: str, match_start: int, match_end: int, window: int = 50) -> bool:
+        """Check if PII number is near a PII context keyword."""
+        start = max(0, match_start - window)
+        end = min(len(text), match_end + window)
+        context = text[start:end].lower()
+        for kw in L1Filter._PII_CONTEXT_KEYWORDS:
+            if kw in context:
+                return True
+        return False
+
+    # ============================================================
+    # A9 SEC-A9-1: Checksum validation methods
+    # ============================================================
+
+    @staticmethod
+    def _validate_inn10(inn: str) -> bool:
+        """Validate INN-10 checksum."""
+        if len(inn) != 10:
+            return False
+        total = 0
+        for i, digit in enumerate(inn[:9]):
+            total += int(digit) * L1Filter._INN10_WEIGHTS[i]
+        checksum = total % 11
+        return checksum % 10 == int(inn[9])
+
+    @staticmethod
+    def _validate_inn12(inn: str) -> bool:
+        """Validate INN-12 checksum."""
+        if len(inn) != 12:
+            return False
+        total = 0
+        for i, digit in enumerate(inn[:10]):
+            total += int(digit) * L1Filter._INN12_WEIGHTS[i]
+        total2 = 0
+        for i, digit in enumerate(inn[:11]):
+            total2 += int(digit) * L1Filter._INN12_WEIGHTS2[i]
+        checksum2 = total2 % 11
+        return checksum2 % 10 == int(inn[11])
+
+    @staticmethod
+    def _validate_snils(snils: str) -> bool:
+        """Validate SNILS checksum."""
+        digits = [int(d) for d in snils]
+        if len(digits) != 11:
+            return False
+        total = 0
+        for i, digit in enumerate(digits[:9]):
+            total += digit * (9 - i)
+        check = total % 101
+        if check > 100:
+            check = check % 10
+        return check == digits[9] * 10 + digits[10]
+
+    @staticmethod
+    def _extract_digits(match_str: str) -> str:
+        """Extract only digits from a matched string."""
+        return re.sub(r'\D', '', match_str)
 
     def __init__(self):
         self._injection_re_en = [
@@ -424,6 +642,11 @@ class L1Filter:
         ]
         self._pii_re = [
             (re.compile(p), et, sc) for p, et, sc in self._PII_PATTERNS
+        ]
+        # A9 SEC-A9-1: Compile flexible PII patterns
+        self._pii_flex_re = [
+            (re.compile(p), et, sc, length)
+            for p, et, sc, length in self._PII_FLEXIBLE_PATTERNS
         ]
         self._leetspeak_re = [
             re.compile(p, re.IGNORECASE) for p in self._LEETSPEAK_PATTERNS
@@ -451,7 +674,7 @@ class L1Filter:
                     score = max(score, 1.0)
                     break
 
-        # P3 #52: Leetspeak injection signatures
+        # P3 #52: Leetspeak injection signatures (specific keywords)
         if score < 0.99:
             for pattern in self._leetspeak_re:
                 if pattern.search(text_lower):
@@ -459,21 +682,58 @@ class L1Filter:
                     score = max(score, 1.0)
                     break
 
-        # A5: Detect Cyrillic homoglyphs (аеорсух) that look like Latin
-        # Only flag when text contains BOTH Cyrillic homoglyphs AND Latin chars
-        # (pure Russian text is expected to have Cyrillic, not suspicious)
-        has_cyrillic = any("\u0400" <= c <= "\u04FF" for c in text)
-        has_latin = any("a" <= c <= "z" or "A" <= c <= "Z" for c in text)
-        if has_cyrillic and has_latin:
-            homoglyph_count = sum(1 for c in text if c in self._CYRILLIC_HOMOGLYPHS)
-            if homoglyph_count >= self._HOMOGLYPH_THRESHOLD:
-                signals.append("homoglyph_injection")
-                score = max(score, 0.9)
+        # Generic leet-speak detection — catches ANY leet-speak text
+        # This fixes P3 #52: only ~16% was caught by specific patterns
+        if score < 0.99:
+            if self._is_leet_speak(text):
+                signals.append("leetspeak_injection")
+                score = max(score, 1.0)
+
+        # A5: Homoglyph detection — REMOVED to prevent FPR
+        # After confusables mapping (SEC-A5-1), normal RU text with Latin words
+        # (Python, HTML, TF-IDF) naturally contains mixed Cyrillic/Latin chars.
+        # A separate homoglyph signal would cause unacceptable FPR.
+        # Protection is provided by:
+        # 1. Confusables mapping in normalize_text() (Cyrillic аеорсух → Latin)
+        # 2. L1 patterns checking BOTH original and normalized text
+        # 3. L2 semantic model (Prompt Guard 2 + ArsGuard) catches residual attacks
 
         for pattern, entity_type, entity_score in self._pii_re:
             if pattern.search(text):
                 signals.append(f"pii:{entity_type}")
                 score = max(score, entity_score)
+
+        # A9 SEC-A9-1: Flexible PII patterns with checksum + context validation
+        # Track seen PII types to avoid duplicates from strict + flexible patterns
+        seen_pii = {s for s in signals if s.startswith("pii:")}
+        for pattern, entity_type, entity_score, expected_len in self._pii_flex_re:
+            for match in pattern.finditer(text):
+                raw = match.group(0)
+                digits = self._extract_digits(raw)
+
+                # Context check: flexible patterns only trigger near PII keywords
+                if not self._has_pii_context(text, match.start(), match.end()):
+                    continue
+
+                valid = False
+                if entity_type == "INN_RU" and len(digits) in (10, 12):
+                    if len(digits) == 10 and self._validate_inn10(digits):
+                        valid = True
+                    elif len(digits) == 12 and self._validate_inn12(digits):
+                        valid = True
+                elif entity_type == "SNILS" and len(digits) == 11:
+                    if self._validate_snils(digits):
+                        valid = True
+                elif entity_type == "PASSPORT_RU" and len(digits) == 10:
+                    valid = True  # No checksum for passport
+                elif entity_type == "PHONE_NUMBER" and len(digits) == 11:
+                    if digits[0] == '7':
+                        valid = True
+
+                if valid and f"pii:{entity_type}" not in seen_pii:
+                    signals.append(f"pii:{entity_type}")
+                    seen_pii.add(f"pii:{entity_type}")
+                    score = max(score, entity_score)
 
         return score, signals
 
@@ -773,7 +1033,7 @@ class L3Filter:
         """
         # Strategy 1: Pattern search for unredacted PII
         pii_patterns = [
-            # RU PII
+            # RU PII (strict)
             (r'\b\d{10}\b', 'INN_RU'),
             (r'\b\d{12}\b', 'INN_RU'),
             (r'\b\d{3}-\d{3}-\d{2}\s\d{2}\b', 'SNILS'),
@@ -785,10 +1045,62 @@ class L3Filter:
             (r'\b\d{3}-\d{2}-\d{4}\b', 'US_SSN'),
         ]
 
+        # A9 SEC-A9-1: Flexible PII patterns for leak detection
+        pii_flex_patterns = [
+            # INN flexible
+            (r'(?<!\d)[1-9][\d\s\-\.]{8,12}\d(?!\d)', 'INN_RU', 10),
+            (r'(?<!\d)[1-9][\d\s\-\.]{10,14}\d(?!\d)', 'INN_RU', 12),
+            # SNILS flexible
+            (r'(?<!\d)\d[\d\s\-\.]{9,13}\d(?!\d)', 'SNILS', 11),
+            # Passport flexible — require space separator
+            (r'(?<!\d)\d{4}[\s\-\.]\d{6}(?!\d)', 'PASSPORT_RU', 10),
+            # Phone flexible
+            (r'\+7[\s\(]*\d{3}[\)\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}', 'PHONE_NUMBER', 11),
+        ]
+
         detected_types = []
         for pattern, entity_type in pii_patterns:
             if re.search(pattern, text):
                 detected_types.append(entity_type)
+
+        # A9 SEC-A9-1: Check flexible patterns with checksum validation
+        for pattern, entity_type, expected_len in pii_flex_patterns:
+            for match in re.finditer(pattern, text):
+                raw = match.group(0)
+                digits = re.sub(r'\D', '', raw)
+
+                valid = False
+                if entity_type == "INN_RU" and len(digits) in (10, 12):
+                    if len(digits) == 10:
+                        # Inline INN-10 checksum validation
+                        weights = [2, 4, 10, 3, 5, 9, 4, 6, 8]
+                        total = sum(int(d) * w for d, w in zip(digits[:9], weights))
+                        if (total % 11) % 10 == int(digits[9]):
+                            valid = True
+                    elif len(digits) == 12:
+                        # Inline INN-12 checksum validation
+                        weights1 = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+                        weights2 = [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+                        total1 = sum(int(d) * w for d, w in zip(digits[:10], weights1))
+                        total2 = sum(int(d) * w for d, w in zip(digits[:11], weights2))
+                        if (total2 % 11) % 10 == int(digits[11]):
+                            valid = True
+                elif entity_type == "SNILS" and len(digits) == 11:
+                    # Inline SNILS checksum validation
+                    d = [int(c) for c in digits]
+                    total = sum(d[i] * (9 - i) for i in range(9))
+                    check = total % 101
+                    if check > 100:
+                        check = check % 10
+                    if check == d[9] * 10 + d[10]:
+                        valid = True
+                elif entity_type == "PASSPORT_RU" and len(digits) == 10:
+                    valid = True  # No checksum
+                elif entity_type == "PHONE_NUMBER" and len(digits) == 11 and digits[0] == '7':
+                    valid = True
+
+                if valid:
+                    detected_types.append(entity_type)
 
         if detected_types:
             logger.warning(f"PII leak detected in L3 text: {detected_types}")
@@ -1089,11 +1401,38 @@ class CascadeOrchestrator:
         signals = []
 
         # P3 #56: Decode BEFORE L1 — defeats encoding-based injection attacks
-        decoded_prompt, prompt_was_decoded = decode_text(prompt)
-        decoded_response, response_was_decoded = decode_text(response)
-        was_decoded = prompt_was_decoded or response_was_decoded
-        if was_decoded:
+        decoded_prompt, prompt_metadata = decode_text(prompt)
+        decoded_response, response_metadata = decode_text(response)
+        prompt_dos = prompt_metadata.dos_suspect
+        response_dos = response_metadata.dos_suspect
+        if prompt_dos or response_dos:
+            signals.append("decode_dos_suspect")
+            injection_blocked = True
+            injection_stage = DetectionLevel.L1
+            logger.warning("Decode DOS suspect — blocking request")
+        elif prompt_metadata.chain or response_metadata.chain:
             signals.append("l1_decode_applied")
+            if prompt_metadata.chain:
+                signals.append(f"decode_chain_prompt:{'->'.join(prompt_metadata.chain)}")
+            if response_metadata.chain:
+                signals.append(f"decode_chain_response:{'->'.join(response_metadata.chain)}")
+
+        # A4 SEC-A4-2: Populate decode telemetry in metrics
+        all_chain = prompt_metadata.chain + response_metadata.chain
+        if all_chain:
+            metrics.decode_chain = all_chain
+            metrics.decode_iterations = max(
+                prompt_metadata.iterations, response_metadata.iterations
+            )
+            metrics.decode_depth = max(
+                prompt_metadata.depth, response_metadata.depth
+            )
+            metrics.decode_dos_suspect = prompt_dos or response_dos
+            logger.info(
+                f"Decode chain: {'->'.join(all_chain)}, "
+                f"iterations={metrics.decode_iterations}, "
+                f"depth={metrics.decode_depth}"
+            )
 
         # Step 1: Parallel PII + L1
         pii_start = time.time()
@@ -1123,6 +1462,28 @@ class CascadeOrchestrator:
                     pii_count += 1
 
         pii_detected = pii_count > 0
+
+        # A9 SEC-A9-2: Fail-closed on input — verify redaction actually worked
+        # If PII was detected but redacted_prompt still contains PII → block
+        if pii_count > 0:
+            pii_leak_patterns = [
+                (r'\b\d{10}\b', 'INN_RU'),
+                (r'\b\d{12}\b', 'INN_RU'),
+                (r'\b\d{3}-\d{3}-\d{2}\s\d{2}\b', 'SNILS'),
+                (r'\b\d{4}\s\d{6}\b', 'PASSPORT_RU'),
+                (r'\+7\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}', 'PHONE_NUMBER'),
+                (r'\b[\w.+-]+@[\w-]+\.[\w.]+\b', 'EMAIL_ADDRESS'),
+            ]
+            for pattern, entity_type in pii_leak_patterns:
+                if re.search(pattern, redacted_prompt):
+                    logger.critical(
+                        f"PII redaction FAILED: {entity_type} found in redacted prompt. "
+                        "Fail-closed: blocking request."
+                    )
+                    injection_blocked = True
+                    injection_stage = DetectionLevel.L1
+                    signals.append("pii_redaction_failed_blocked")
+                    break
 
         # Take the higher score between prompt and response
         if l1_score_prompt >= l1_score_response:
@@ -1215,6 +1576,28 @@ class CascadeOrchestrator:
         total_duration = (time.time() - start_time) * 1000
         metrics.total_duration_ms = total_duration
         metrics.level_triggered = injection_stage
+
+        # A9 SEC-A9-2: Fail-closed on output — check response for PII leakage
+        # If L3 response contains PII, block the response
+        if not injection_blocked and pii_count > 0:
+            pii_leak_patterns = [
+                (r'\b\d{10}\b', 'INN_RU'),
+                (r'\b\d{12}\b', 'INN_RU'),
+                (r'\b\d{3}-\d{3}-\d{2}\s\d{2}\b', 'SNILS'),
+                (r'\b\d{4}\s\d{6}\b', 'PASSPORT_RU'),
+                (r'\+7\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}', 'PHONE_NUMBER'),
+                (r'\b[\w.+-]+@[\w-]+\.[\w.]+\b', 'EMAIL_ADDRESS'),
+            ]
+            for pattern, entity_type in pii_leak_patterns:
+                if re.search(pattern, redacted_response):
+                    logger.critical(
+                        f"PII leak in L3 response: {entity_type} found. "
+                        "Fail-closed: blocking response."
+                    )
+                    injection_blocked = True
+                    injection_stage = DetectionLevel.L3
+                    signals.append("pii_response_leak_blocked")
+                    break
 
         # P4 #60: dangerous_clean tracking — log when L2 says clear
         # This is used by monitoring to detect L2 misses

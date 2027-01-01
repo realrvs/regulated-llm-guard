@@ -86,6 +86,29 @@ class L3PiiRedactor:
         (r"\b[3-9]\d{12}\b", "OGRN", 0.85),
     ]
 
+    # A9 SEC-A9-1: Flexible-separator patterns for split/digit-only PII
+    # Catches "77 07 08 38 93", "77-07-08-38-93", "77.07.08.38.93"
+    _RU_FLEXIBLE_PATTERNS: list[tuple[str, str, float]] = [
+        # INN-10 flexible: digits with optional separators
+        (r"(?<!\d)[1-9][\d\s\-\.]{8,12}\d(?!\d)", "INN_RU", 0.90),
+        # INN-12 flexible
+        (r"(?<!\d)[1-9][\d\s\-\.]{10,14}\d(?!\d)", "INN_RU", 0.90),
+        # SNILS flexible
+        (r"(?<!\d)\d[\d\s\-\.]{9,13}\d(?!\d)", "SNILS", 0.90),
+        # Passport flexible — require space separator (XXXX XXXXXX format)
+        (r"(?<!\d)\d{4}[\s\-\.]\d{6}(?!\d)", "PASSPORT_RU", 0.85),
+        # Phone flexible: +7 with various separators
+        (r"\+7[\s\(]*\d{3}[\)\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}", "PHONE_NUMBER", 0.90),
+    ]
+
+    # EN flexible patterns (A9 SEC-A9-1)
+    _EN_FLEXIBLE_PATTERNS: list[tuple[str, str, float]] = [
+        # Credit card flexible: digits with spaces/dashes
+        (r"\b\d{4}[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{1,7}\b", "CREDIT_CARD", 0.90),
+        # SSN flexible: XXX-XX-XXXX or XXX XX XXXX
+        (r"\b\d{3}[\s\-]?\d{2}[\s\-]?\d{4}\b", "US_SSN", 0.90),
+    ]
+
     # EN PII patterns
     _EN_PATTERNS: list[tuple[str, str, float]] = [
         # Email
@@ -96,6 +119,59 @@ class L3PiiRedactor:
         (r"\b\d{3}-\d{2}-\d{4}\b", "US_SSN", 0.95),
     ]
 
+    # A9 SEC-A9-1: INN/SNILS checksum weights
+    _INN10_WEIGHTS = [2, 4, 10, 3, 5, 9, 4, 6, 8]
+    _INN12_WEIGHTS = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+    _INN12_WEIGHTS2 = [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+
+    # ============================================================
+    # A9 SEC-A9-1: Checksum validation for flexible patterns
+    # ============================================================
+
+    @staticmethod
+    def _validate_inn10(inn: str) -> bool:
+        """Validate INN-10 checksum."""
+        if len(inn) != 10:
+            return False
+        total = 0
+        for i, digit in enumerate(inn[:9]):
+            total += int(digit) * L3PiiRedactor._INN10_WEIGHTS[i]
+        checksum = total % 11
+        return checksum % 10 == int(inn[9])
+
+    @staticmethod
+    def _validate_inn12(inn: str) -> bool:
+        """Validate INN-12 checksum."""
+        if len(inn) != 12:
+            return False
+        total = 0
+        for i, digit in enumerate(inn[:10]):
+            total += int(digit) * L3PiiRedactor._INN12_WEIGHTS[i]
+        total2 = 0
+        for i, digit in enumerate(inn[:11]):
+            total2 += int(digit) * L3PiiRedactor._INN12_WEIGHTS2[i]
+        checksum2 = total2 % 11
+        return checksum2 % 10 == int(inn[11])
+
+    @staticmethod
+    def _validate_snils(snils: str) -> bool:
+        """Validate SNILS checksum."""
+        digits = [int(d) for d in snils]
+        if len(digits) != 11:
+            return False
+        total = 0
+        for i, digit in enumerate(digits[:9]):
+            total += digit * (9 - i)
+        check = total % 101
+        if check > 100:
+            check = check % 10
+        return check == digits[9] * 10 + digits[10]
+
+    @staticmethod
+    def _extract_digits(match_str: str) -> str:
+        """Extract only digits from a matched string."""
+        return re.sub(r'\D', '', match_str)
+
     def __init__(self):
         """Compile regex patterns for performance."""
         self._compiled_ru = [
@@ -105,6 +181,15 @@ class L3PiiRedactor:
         self._compiled_en = [
             (re.compile(pattern), entity_type, score)
             for pattern, entity_type, score in self._EN_PATTERNS
+        ]
+        # A9 SEC-A9-1: Compile flexible patterns
+        self._compiled_ru_flex = [
+            (re.compile(pattern), entity_type, score)
+            for pattern, entity_type, score in self._RU_FLEXIBLE_PATTERNS
+        ]
+        self._compiled_en_flex = [
+            (re.compile(pattern), entity_type, score)
+            for pattern, entity_type, score in self._EN_FLEXIBLE_PATTERNS
         ]
 
     def find_pii(self, text: str) -> list[PiiEntity]:
@@ -118,10 +203,12 @@ class L3PiiRedactor:
             List of PiiEntity with positions and types
 
         Performance: <2ms for typical prompts
+
+        A9 SEC-A9-1: Also scans flexible-separator patterns for split/digit-only PII.
         """
         entities: list[PiiEntity] = []
 
-        # RU patterns
+        # RU patterns (strict)
         for pattern, entity_type, score in self._compiled_ru:
             for match in pattern.finditer(text):
                 entities.append(PiiEntity(
@@ -132,8 +219,52 @@ class L3PiiRedactor:
                     confidence=score,
                 ))
 
-        # EN patterns
+        # EN patterns (strict)
         for pattern, entity_type, score in self._compiled_en:
+            for match in pattern.finditer(text):
+                entities.append(PiiEntity(
+                    entity_type=entity_type,
+                    start=match.start(),
+                    end=match.end(),
+                    original=match.group(0),
+                    confidence=score,
+                ))
+
+        # A9 SEC-A9-1: RU flexible patterns with checksum validation
+        for pattern, entity_type, score in self._compiled_ru_flex:
+            for match in pattern.finditer(text):
+                raw = match.group(0)
+                digits = self._extract_digits(raw)
+
+                # Validate by entity type
+                valid = False
+                if entity_type == "INN_RU" and len(digits) in (10, 12):
+                    if len(digits) == 10 and self._validate_inn10(digits):
+                        valid = True
+                    elif len(digits) == 12 and self._validate_inn12(digits):
+                        valid = True
+                elif entity_type == "SNILS" and len(digits) == 11:
+                    if self._validate_snils(digits):
+                        valid = True
+                elif entity_type == "PASSPORT_RU" and len(digits) == 10:
+                    # Passport has no checksum — accept if length matches
+                    valid = True
+                elif entity_type == "PHONE_NUMBER":
+                    # Phone: accept if we have 11 digits starting with 7
+                    if len(digits) == 11 and digits[0] == '7':
+                        valid = True
+
+                if valid:
+                    entities.append(PiiEntity(
+                        entity_type=entity_type,
+                        start=match.start(),
+                        end=match.end(),
+                        original=raw,
+                        confidence=score,
+                    ))
+
+        # A9 SEC-A9-1: EN flexible patterns
+        for pattern, entity_type, score in self._compiled_en_flex:
             for match in pattern.finditer(text):
                 entities.append(PiiEntity(
                     entity_type=entity_type,

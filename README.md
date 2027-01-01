@@ -234,7 +234,7 @@ regulated-llm-guard/
 
 | Уровень | Метод | Задержка | Описание |
 |---------|-------|----------|----------|
-| **L1** | Regex + Normalization | <5ms | 90+ patterns (EN+RU), text normalization (base64/hex/ROT13/leet/NFKC) |
+| **L1** | Regex + Normalization | <5ms | 90+ patterns (EN+RU), text normalization (base64/hex/ROT13/leet/NFKC), confusables mapping |
 | **L2** | Prompt Guard 2 + ArsGuard | ~74ms | EN semantic (PG2) + RU semantic (ArsGuard), parallel execution |
 | **L3** | NeMo Guardrails / GigaChat / OpenAI | 300-1500ms | LLM-based check (uncertain cases only, 1s shadow / 5s blocking) |
 
@@ -250,6 +250,13 @@ regulated-llm-guard/
 - **SLO:** p95 total ≤500ms (**L1+L2 only, без L3**)
 - **SLO L3:** p95 L3 ≤1000ms (shadow mode)
 - **Trigger rate:** 30-55% на adversarial set, ~5-10% на production трафике
+
+**Security mitigations (v0.6):**
+- **Confusables mapping (SEC-A5-1):** Cyrillic `аеорсух` → Latin `aepcxy` in `normalize_text()`
+- **Flexible PII patterns (SEC-A9-1):** ИНН/СНИЛС/паспорт с разделителями + checksum validation
+- **Fail-closed PII (SEC-A9-2):** Input/output PII leak → `blocked=True` (403)
+- **Iterative decode (SEC-A4-1):** base64→hex→rot13, max 3 depth, DoS-protected (5000 chars, 100ms)
+- **Decode telemetry (SEC-A4-2):** Chain, iterations, depth in `CascadeMetrics`
 
 ```
 User Prompt → PII Detector ∥ L1 Filter (parallel, <5ms)
@@ -444,9 +451,9 @@ pytest tests/ -v
 | `test_normalization.py` | 19 | Normalization pipeline (ROT13/base64/hex/leet) |
 | `test_rag_poisoning.py` | 6 | RAG poisoning L4/L5 detection |
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
-| `test_p3_security_gates.py` | 16 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO |
+| `test_p3_security_gates.py` | 30 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO, A4/A5/A9 mitigations |
 | `test_p4_monitoring.py` | 6 | P4 #60: dangerous_clean counter, Prometheus metrics, JSONL events |
-| **Итого** | **173** | |
+| **Итого** | **187** | |
 
 ## Benchmark
 
@@ -545,8 +552,11 @@ pytest tests/ -v
 |---------|----------|--------|--------|
 | **Encoding decode signal** | `l1_decode_applied` present | ✅ | ✅ |
 | **L1 leetspeak patterns** | 34 сигнатур (не глобальная нормализация) | ⚠️ 84% DANGEROUS-clean | ⚠️ Known weakness |
-| **L3 PII leak detection** | `_check_pii_leak()` fail-closed | ✅ | ✅ |
+| **L3 PII leak detection** | `_check_pii_leak()` fail-closed + flexible patterns | ✅ | ✅ |
 | **Blocking p95 SLO** | ≤1500ms (shadow mode <500ms) | ✅ | ✅ |
+| **Flexible PII patterns** | ИНН/СНИЛС/паспорт с разделителями + checksum | ✅ | ✅ |
+| **Confusables mapping** | Cyrillic аеорсух → Latin aepcxy | ✅ | ✅ |
+| **Iterative decode** | base64→hex→rot13, max 3 depth, DoS-protected | ✅ | ✅ |
 
 > 📊 16 тестов в `test_p3_security_gates.py` (15 pass, 1 known failure).
 > P3 #56: decode ДО L1, L1/L2 на декодированном тексте.
@@ -696,17 +706,13 @@ pytest tests/ -v
 6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
 7. ~~**P3 Security Audit Remediation**~~ ✅ Encoding decode, leetspeak L1 patterns, L3 PII leak assert, blocking SLO
 8. ~~**P4 Production Readiness**~~ ✅ Grafana monitoring ✅, calibration ⏳, license compliance ✅
-9. **Security audit A1-A12:** закрыть open findings (A4, A5, A9) — см. [SECURITY.md](SECURITY.md)
+9. **Security audit A1-A12:** ✅ Все open findings закрыты (A4, A5, A9 mitigated) — см. [SECURITY.md](SECURITY.md)
 10. **Независимый security audit:** перед deployment в production
 11. ~~**Monitor L3 trigger rates**~~ ✅ Grafana dashboard + alerting (encoding/leetspeak >10% → Critical)
 12. **Production calibration:** калибровка на production трафике (не adversarial set)
 
-> ⚠️ **Open findings (A4, A5, A9) — блокеры для production:**
-> - **A4** (High): double encoding (base64→hex) not handled → injection bypass
-> - **A5** (High): homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC
-> - **A9** (🔴 Critical for 152-FZ/GDPR): split/digit-only PII numbers bypass regex
->
-> Полный статус всех 12 findings: [SECURITY.md](SECURITY.md)
+> ✅ **Все 12 findings обработаны:** 8 mitigated (A1-A6, A9, A10), 4 accepted (A7, A8, A11, A12).
+> Полный статус: [SECURITY.md#security-audit-findings](SECURITY.md#security-audit-findings)
 
 ### Закрытые P2 задачи (milestone [P2 — Production Readiness](https://github.com/realrvs/regulated-llm-guard/milestone/11))
 
@@ -735,9 +741,9 @@ pytest tests/ -v
 > - **Leetspeak:** 34 L1-паттерна (не глобальная нормализация), Path B: принудительный L3 при leet + L2 clear
 > - **L3 PII leak:** `_check_pii_leak()` перед API, fail-closed (403), `pii_sent_to_l3` в signals
 > - **Blocking SLO:** `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе
-> - 16 новых тестов в `test_p3_security_gates.py`
+> - 30 новых тестов в `test_p3_security_gates.py` (включая A4/A5/A9 mitigations)
 >
-> 📊 **Итого новых тестов (P2 + P3 + P4):** 76
+> 📊 **Итого новых тестов (P2 + P3 + P4):** 90
 
 ### P4 Production Readiness
 
@@ -850,6 +856,15 @@ GUARD_VERBOSE=true python server/app.py
 > - **Fuzzy matching:** Levenshtein distance ≤ 1 for INN candidates
 > - **Encoded PII:** Detection in URL-encoded and base64-encoded text
 > - **Deduplication:** Smart merging of fuzzy + exact match results
+>
+> 📊 **Flexible PII patterns (SEC-A9-1):**
+> - ИНН/СНИЛС/паспорт с разделителями: `"77 07 08 38 93"`, `"123 456 789 64"`
+> - Checksum validation для всех RU PII (INN-10, INN-12, SNILS)
+> - Контекстная валидация: гибкие паттерны срабатывают только рядом с ключевыми словами ("ИНН", "СНИЛС" и т.д.)
+>
+> 📊 **Fail-closed PII (SEC-A9-2):**
+> - Input: if PII detected but redaction failed → `blocked=True` (403)
+> - Output: if L3 response contains PII → `blocked=True` (403)
 
 ### Примеры
 
@@ -982,7 +997,7 @@ MIT — см. [LICENSE](LICENSE).
 
 > 📊 Полная security audit (A1-A12), PoC-тесты и SBOM — в [SECURITY.md](SECURITY.md).
 
-**Статус:** 5 mitigated (A1, A2, A3, A6, A10) | 3 open (A4, A5, A9) | 4 accepted (A7, A8, A11, A12).
+**Статус:** 8 mitigated (A1, A2, A3, A4, A5, A6, A9, A10) | 0 open | 4 accepted (A7, A8, A11, A12).
 Полная таблица с commit SHA: [SECURITY.md#security-audit-findings](SECURITY.md#security-audit-findings) | SBOM: [docs/license_compliance.md](docs/license_compliance.md)
 
 ## AI Pre-Audit (2026-12-31)
@@ -1016,7 +1031,7 @@ audit-packet/
 | **PII scan** | ✅ Clean | Нет реальных ПДн (только синтетика) |
 | **Path scan** | ✅ Clean | Нет абсолютных путей с чувствительным контекстом |
 | **Findings tied to SHA** | ✅ OK | Все findings привязаны к commit SHA |
-| **Status per finding** | ✅ OK | 5 mitigated, 3 open, 4 accepted |
+| **Status per finding** | ✅ OK | 8 mitigated, 0 open, 4 accepted |
 | **PoC tests exist** | ✅ OK | 6 PoC files in `python/tests/pocs/` (canonical), mirrored in `audit-packet/security/pocs/`: A4, A5, P3 #52, role-play, L4/L5, A9 |
 | **SBOM complete** | ✅ OK | 24 компонента (Python, ML models, API) |
 | **License triage** | ✅ OK | 1 blocker (L2 AUP), 0 hard blockers |

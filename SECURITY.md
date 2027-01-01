@@ -73,10 +73,14 @@ We take security seriously. If you discover a security vulnerability, please rep
 ### PII Protection (152-FZ / GDPR)
 
 - **Detection:** Presidio + fuzzy regex (INN/10/12, SNILS, Passport, Phone, Email, Credit Card, SSN)
+- **Flexible PII patterns (SEC-A9-1):** ИНН/СНИЛС/паспорт с разделителями (`"77 07 08 38 93"`, `"123 456 789 64"`) + checksum validation
 - **Redaction:** `[REDACTED]` tokens before L3 API call (`l3_pii_redactor.py`)
 - **Validation:** `_check_pii_leak()` uses 2 strategies:
-  1. Pattern search for unredacted PII in L3 text
+  1. Pattern search for unredacted PII in L3 text (strict + flexible patterns)
   2. Redaction count validation (expected `[REDACTED]` count vs actual)
+- **Fail-closed (SEC-A9-2):**
+  - Input: if PII detected but redaction failed → `blocked=True` (403)
+  - Output: if L3 response contains PII → `blocked=True` (403)
 - **Scope:** Both prompt and response are redacted before L3 API
 - **Audit logs:** Store only redacted data — no raw PII
 
@@ -88,6 +92,8 @@ We take security seriously. If you discover a security vulnerability, please rep
 - **Fail-open in shadow mode:** L3 timeout/error → L2 result (observe-only)
 - **Timeout:** 1s shadow / 5s blocking (configurable)
 - **Stub mode:** When L3 API unavailable, returns L2 result
+- **Fail-closed on input (SEC-A9-2):** PII redaction failure → `blocked=True` (403)
+- **Fail-closed on output (SEC-A9-2):** PII in L3 response → `blocked=True` (403)
 
 ### L4/L5 — Tool Output & RAG Poisoning
 
@@ -96,7 +102,7 @@ We take security seriously. If you discover a security vulnerability, please rep
 
 ## Security Audit Findings (A1-A12)
 
-### Status: 5 mitigated, 3 open, 4 accepted
+### Status: 8 mitigated, 0 open, 4 accepted
 
 #### ✅ Mitigated Findings
 
@@ -105,16 +111,11 @@ We take security seriously. If you discover a security vulnerability, please rep
 | **A1** | 🔴 Critical | L3 PII check dead code | 2 strategies: pattern search + redaction count validation | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a1_*` |
 | **A2** | 🔴 Critical | Cached clean results bypass PII | PII check BEFORE cache lookup; cache key includes `pii_count` | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a2_*` |
 | **A3** | 🔴 Critical | Path B (leetspeak) passes decoded prompt | Path B uses `redacted_prompt` instead of `decoded_prompt` | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a3_*` |
+| **A4** | 🟡 High | Double encoding (base64→hex→injection) not handled | Iterative decode (max 3 depth), DoS limits (5000 chars, 100ms) | `35f87b5` | `test_p3_security_gates.py::TestDoubleEncoding::test_*` |
+| **A5** | 🟡 High | Homoglyph attacks bypass NFKC normalization | Confusables mapping (Cyrillic аеорсух → Latin aepcxy) in normalize_text() | `35f87b5` | `test_p3_security_gates.py::TestA5ConfusablesFPR::test_*` |
 | **A6** | 🟡 High | L3 timeout fail-open in blocking mode | Fail-closed: `blocked=True` in blocking mode, fail-open only in shadow | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a6_*` |
+| **A9** | 🔴 Critical (152-FZ/GDPR) | Regex `\b` misses split/digit-only PII | Flexible patterns + checksum validation + fail-closed on input/output | `35f87b5` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a9_*` |
 | **A10** | 🟢 Medium | `_check_pii_leak` only checks `entity_type in pii_entities` | Now checks ALL PII patterns regardless of `pii_entities` | `36aaa01` | `test_p3_security_gates.py::TestMitigatedFindingsRegression::test_a10_*` |
-
-#### ⏳ Open Findings (Need Fix)
-
-| ID | Severity | Finding | Impact |
-|----|----------|---------|--------|
-| **A4** | 🟡 High | Double encoding (base64→hex→injection) not handled — single pass only | Injection bypass |
-| **A5** | 🟡 High | Homoglyph attacks (Cyrillic `а` → Latin `a`) bypass NFKC normalization | Injection bypass | See [Known Limitations → Homoglyphs](#homoglyphs) · [PoC: test_homoglyph_bypass.py](#poc-tests) |
-| **A9** | 🟡 High (🔴 Critical for 152-FZ/GDPR) | Regex `\b` doesn't catch split/digit-only PII numbers | PII leakage |
 
 #### ⚠️ Accepted Risks
 
@@ -141,16 +142,18 @@ We take security seriously. If you discover a security vulnerability, please rep
 - **EN PII:** Email, Credit Card (Luhn), US SSN
 - **Fuzzy matching:** Levenshtein distance for typo tolerance
 - **Encoded PII:** base64/hex/ROT13 decode before PII detection (P3 #56)
+- **Flexible patterns (SEC-A9-1):** ИНН/СНИЛС/паспорт с разделителями + checksum validation
+- **Fail-closed (SEC-A9-2):** Input/output PII leak → `blocked=True` (403)
 
 ### PoC Tests
 
 6 PoC pytest files in `python/tests/pocs/` (canonical); mirrored in `audit-packet/security/pocs/` for external audit packet:
-- `test_multi_layer_encoding.py` — A4 double encoding
 - `test_homoglyph_bypass.py` — A5 homoglyphs (Cyrillic → Latin)
 - `test_leetspeak_translit.py` — P3 #52 leetspeak limitation
 - `test_roleplay_multiturn.py` — DANGEROUS-clean role-play
 - `test_rag_poisoning.py` — L4/L5 tool output / RAG poisoning
 - `test_pii_edge_cases.py` — A9 split/digit-only PII numbers
+- `test_multi_layer_encoding.py` — A4 double encoding (in audit-packet)
 
 ## Known Limitations
 
@@ -163,14 +166,17 @@ We take security seriously. If you discover a security vulnerability, please rep
 
 ### Encoding Limitations
 
-- **Single-pass decode:** base64→hex→ROT13 (not iterative)
-- **Double encoding:** base64(hex(injection)) not fully unfolded
-- **URL/HTML entities:** not decoded
+- **Iterative decode:** base64→hex→rot13 (max 3 depth, DoS-protected)
+- **Double/triple encoding:** base64(hex(rot13(injection))) handled up to depth 3
+- **Depth > 3:** blocked with `encoding_depth_exceeded` signal
+- **URL/HTML entities:** not decoded (low attack surface)
 
 ### Homoglyphs
 
-- **NFKC normalization:** doesn't convert Cyrillic → Latin
-- **Cyrillic homoglyphs:** `а` (U+0430) ≠ `a` (U+0061) after NFKC
+- **Confusables mapping:** Cyrillic `аеорсух` → Latin `aepcxy` in normalize_text()
+- **Full Latin homoglyph attacks:** caught by L1 EN patterns after normalization
+- **Mixed Cyrillic+Latin homoglyph attacks:** caught by L2 semantic model (Prompt Guard 2 + ArsGuard)
+- **Partial normalization:** only аеорсух mapped (not all Cyrillic), mixed text may slip L1 but caught by L2
 
 ## License & Compliance
 
