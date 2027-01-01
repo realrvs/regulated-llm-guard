@@ -310,7 +310,7 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 
 ```
 push/master → 3 parallel jobs:
-  1. pytest + ruff  → linting + 173 tests + FPR gate
+  1. pytest + ruff  → linting + 187 tests + FPR gate
   2. Adversarial    → 900+ examples regression
   3. C4 diagrams    → render & publish to docs branch
 ```
@@ -325,7 +325,7 @@ jobs:
   pytest-ruff:
     steps:
       - ruff check .          # linting
-      - pytest tests/ -v      # 173 tests
+      - pytest tests/ -v      # 187 tests
       - FPR gate              # FPR <= 2% on 500+ normal prompts
   adversarial-benchmark:
     steps:
@@ -337,7 +337,7 @@ jobs:
 
 **CI pipeline:**
 1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 173 unit tests + FPR gate
+2. ✅ `pytest tests/ -v` — 187 unit tests + FPR gate
 3. ✅ **Adversarial benchmark** — 900+ examples regression
 4. ✅ **C4 diagrams** — render & publish to `docs` branch
 
@@ -431,7 +431,7 @@ cd python
 pytest tests/ -v
 ```
 
-**173 тестов всего, из них 76 — P2/P3/P4, ruff clean:**
+**187 тестов всего, из них 90 — P2/P3/P4, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -551,7 +551,7 @@ pytest tests/ -v
 | **Confusables mapping** | Cyrillic аеорсух → Latin aepcxy | ✅ | ✅ |
 | **Iterative decode** | base64→hex→rot13, max 3 depth, DoS-protected | ✅ | ✅ |
 
-> 📊 16 тестов в `test_p3_security_gates.py` (15 pass, 1 known failure).
+> 📊 30 тестов в `test_p3_security_gates.py` (29 pass, 1 known failure).
 > P3 #56: decode ДО L1, L1/L2 на декодированном тексте.
 > P3 #52: L1-паттерны + Path B (forced L3 при leet + L2 clear).
 > P3 #53: assert перед L3 API, fail-closed (403), `pii_sent_to_l3` в signals.

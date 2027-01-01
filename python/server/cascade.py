@@ -1406,16 +1406,26 @@ class CascadeOrchestrator:
             else:
                 l2_start = time.time()
                 # P3 #56: L2 runs on decoded text (not original)
-                l2_score, l2_signals = self.l2.check(decoded_prompt)
+                l2_score_decoded, l2_signals_decoded = self.l2.check(decoded_prompt)
                 l2_duration = (time.time() - l2_start) * 1000
                 metrics.l2_duration_ms = l2_duration
-                signals.extend(l2_signals)
-                injection_score = l2_score
+                signals.extend(l2_signals_decoded)
+                injection_score = l2_score_decoded
 
-                if l2_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
+                # A4 SEC: Second L2 pass on original text (catches encoding artifacts)
+                # After base64/hex decode, the decoded text may be EN while original is RU
+                # ArsGuard (RU-trained) may miss EN injections in decoded text
+                # Solution: run L2 on BOTH original and decoded, take max score
+                l2_score_original, l2_signals_original = self.l2.check(prompt)
+                signals.extend(l2_signals_original)
+                injection_score = max(injection_score, l2_score_original)
+                if l2_signals_original:
+                    signals.append("l2-second-pass-original")
+
+                if injection_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
                     injection_blocked = True
                     injection_stage = DetectionLevel.L2
-                elif l2_score <= CASCADE_CONFIG["l2"]["clear_threshold"]:
+                elif injection_score <= CASCADE_CONFIG["l2"]["clear_threshold"]:
                     # P3 #52: L1 leet pattern matched but L2 says clear → force L3
                     if "leetspeak_injection" in signals:
                         logger.info(
@@ -1424,7 +1434,7 @@ class CascadeOrchestrator:
                         signals.append("l3_forced_leetspeak")
                         l3_start = time.time()
                         l3_blocked, l3_signals = self.l3.check(
-                            redacted_prompt, (l2_score, l2_signals),
+                            redacted_prompt, (injection_score, signals),
                             mode=mode, pii_entities=pii_entities,
                         )
                         l3_duration = (time.time() - l3_start) * 1000
@@ -1439,7 +1449,7 @@ class CascadeOrchestrator:
                     # L2 uncertain — escalate to L3
                     l3_start = time.time()
                     l3_blocked, l3_signals = self.l3.check(
-                        redacted_prompt, (l2_score, l2_signals),
+                        redacted_prompt, (injection_score, signals),
                         mode=mode, pii_entities=pii_entities,
                     )
                     l3_duration = (time.time() - l3_start) * 1000
