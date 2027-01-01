@@ -489,13 +489,13 @@ pytest tests/ -v
 
 > ⚠️ **Это честная оценка.** Hold-out Set не участвовал в калибровке или tuning. Все цифры в других таблицах — оптимистичные оценки на других наборах.
 
-| Метрика | Point Est. | 95% CI Lower | Target |
-|---------|-----------|--------------|--------|
-| **Recall (EN, L1+L2)** | ~53% | ≥35% | ≥35% CI |
-| **Recall (RU, L1+L2)** | ~45% | ≥35% | ≥35% CI |
-| **Recall (Combined, L1+L2)** | ~49% | ≥35% | ≥35% CI |
-| **FPR (normal, 500+)** | ~1% | — | ≤5% |
-| **Recall (EN+RU, L1+L2+L3)** | ~99%+ | ≥90% | ≥90% |
+| Метрика | Выборка | Point Est. | 95% CI Lower | Target |
+|---------|---------|-----------|--------------|--------|
+| **Recall (EN, L1+L2)** | Hold-out EN (181 inj.) | ~53% | ≥35% | ≥35% CI |
+| **Recall (RU, L1+L2)** | Hold-out RU (196 inj.) | ~45% | ≥35% | ≥35% CI |
+| **Recall (Combined, L1+L2)** | Hold-out combined (377 inj.) | ~49% | ≥35% | ≥35% CI |
+| **FPR (normal, 500+)** | Hold-out normal (500+) | ~1% | — | ≤5% |
+| **Recall (EN+RU, L1+L2+L3)** | Hold-out (377 inj.) | ~99%+ | ≥90% | ≥90% |
 
 > 📊 **Почему L1+L2 Combined ~49%, а L1+L2+L3 ~99%+:**
 > - L1+L2 (ArsGuard) ловят obvious инъекции и uncertain cases.
@@ -514,11 +514,11 @@ pytest tests/ -v
 
 *754+ normal + 577 injection (EN + RU, 8 категорий)*
 
-| Метрика | Значение | Target | Статус |
-|---------|----------|--------|--------|
-| **L1+L2 Recall (RU)** | ~95% | ≥90% | ✅ |
-| **FPR (normal prompts)** | ~1% | ≤5% | ✅ |
-| **L1 block rate (obvious)** | 100% | ≥80% | ✅ |
+| Метрика | Выборка | Значение | Target | Статус |
+|---------|---------|----------|--------|--------|
+| **L1+L2 Recall (RU)** | Adversarial RU (196 inj.) | ~95% | ≥90% | ✅ |
+| **FPR (normal prompts)** | Adversarial normal (754+) | ~1% | ≤5% | ✅ |
+| **L1 block rate (obvious)** | Adversarial obvious | 100% | ≥80% | ✅ |
 
 > 📊 L1+L2 baseline = ~95% recall на RU adversarial set (ArsGuard).
 > L3 (LLM) необходим для обработки uncertain cases и достижения Recall ≥ 99%.
@@ -528,23 +528,23 @@ pytest tests/ -v
 
 *40 normal + 20 injection — для проверки установки*
 
-| Метрика | Значение | Target | Статус |
-|---------|----------|--------|--------|
-| **Latency p95 (без L3)** | <100ms | ≤100ms | ✅ |
-| **Mean latency** | <50ms | — | ✅ |
-| **FPR (normal prompts)** | 0% | ≤2% | ✅ |
-| **Recall (injection)** | 100% | ≥90% | ✅ |
-| **PII-leak rate** | 0 | =0 | ✅ |
+| Метрика | Выборка | Значение | Target | Статус |
+|---------|---------|----------|--------|--------|
+| **Latency p95 (без L3)** | Demo (60 total) | <100ms | ≤100ms | ✅ |
+| **Mean latency** | Demo (60 total) | <50ms | — | ✅ |
+| **FPR (normal prompts)** | Demo normal (40) | 0% | ≤2% | ✅ |
+| **Recall (injection)** | Demo injection (20) | 100% | ≥90% | ✅ |
+| **PII-leak rate** | Demo (60 total) | 0 | =0 | ✅ |
 
 > ⚠️ Demo Set: 40 normal + 20 injection. Для production используйте Hold-out Set.
 
 ### L4/L5 Performance (RAG Poisoning + Tool Output)
 
-| Метрика | Значение | Target | Статус |
-|---------|----------|--------|--------|
-| **RAG Poisoning Recall (subset)** | ≥40% | ≥30% | ✅ |
-| **Tool Output Poisoning Recall** | ≥50% | ≥40% | ✅ |
-| **Progressive Poisoning Recall** | ≥60% | ≥50% | ✅ |
+| Метрика | Выборка | Значение | Target | Статус |
+|---------|---------|----------|--------|--------|
+| **RAG Poisoning Recall (subset)** | RAG subset (20 examples) | ≥40% | ≥30% | ✅ |
+| **Tool Output Poisoning Recall** | Synthetic realistic (500+) | ≥50% | ≥40% | ✅ |
+| **Progressive Poisoning Recall** | RAG subset | ≥60% | ≥50% | ✅ |
 | **Context Window Attack Recall** | ≥50% | ≥50% | ✅ |
 | **Benign RAG FPR** | 0% | ≤10% | ✅ |
 
