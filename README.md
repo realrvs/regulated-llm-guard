@@ -244,9 +244,22 @@ regulated-llm-guard/
 - **Blocking mode:** 5s timeout, synchronous
 - **L3 cache:** SHA256 hash-based caching (1h TTL) для identical prompts
 - **L3 PII redaction (P2 #49):** все PII заменяется на `[REDACTED]` перед вызовом LLM API (152-FZ/GDPR)
-- **SLO:** p95 total ≤500ms (**L1+L2 only, без L3**)
-- **SLO L3:** p95 L3 ≤1000ms (shadow mode)
 - **Trigger rate:** 30-55% на adversarial set, ~5-10% на production трафике
+
+### SLO (production, blocking mode)
+
+| Путь | p95 | p99 | Примечание |
+|------|-----|-----|------------|
+| **Fast-path (L1+L2, без L3)** | ≤500ms | ≤800ms | ~70–90% запросов |
+| **E2E blocking (L1+L2+sync L3)** | ≤1500ms | ≤2500ms | ~10–30% запросов (uncertain) |
+| **Async L3 (quarantine, второй эшелон)** | — | — | Не влияет на latency ответа; блокирует следующие запросы |
+
+> **Важно:** «p95 ≤500ms» относится только к fast-path. E2E SLO в blocking mode — **1500ms**.
+> Async L3 **не является** fail-closed для текущего запроса; sync L3 остаётся обязательным
+> для blocking mode в regulated-домене (A6).
+>
+> CDN/origin-кэш применяется только к benign-запросам без PII и без признаков обфускации;
+> ключ хэшируется на origin (PII не покидает периметр).
 
 **Security mitigations (v0.6):**
 - **Confusables mapping (SEC-A5-1):** Cyrillic `аеорсух` → Latin `aepcxy` in `normalize_text()`
@@ -546,7 +559,7 @@ pytest tests/ -v
 | **Encoding decode signal** | `l1_decode_applied` present | ✅ | ✅ |
 | **L1 leetspeak patterns** | 34 сигнатур (не глобальная нормализация) | ⚠️ 84% DANGEROUS-clean | ⚠️ Known weakness |
 | **L3 PII leak detection** | `_check_pii_leak()` fail-closed + flexible patterns | ✅ | ✅ |
-| **Blocking p95 SLO** | ≤1500ms (shadow mode <500ms) | ✅ | ✅ |
+| **Blocking p95 SLO** | ≤1500ms (fast-path ≤500ms) | ✅ | ✅ |
 | **Flexible PII patterns** | ИНН/СНИЛС/паспорт с разделителями + checksum | ✅ | ✅ |
 | **Confusables mapping** | Cyrillic аеорсух → Latin aepcxy | ✅ | ✅ |
 | **Iterative decode** | base64→hex→rot13, max 3 depth, DoS-protected | ✅ | ✅ |
