@@ -516,15 +516,17 @@ class L1Filter:
     @staticmethod
     def _is_leet_speak(text: str) -> bool:
         """
-        Detect leet-speak by counting leet substitution chars relative to
-        alpha chars. Only triggers when leet chars are near alpha chars
-        (not isolated digits like "1500" in "Цена 1500 рублей").
+        Detect leet-speak by counting leet substitution chars adjacent to alpha chars.
+        Only triggers when leet chars are part of words (not isolated digits like "1500").
+
+        Key fix: leet chars must be adjacent to alpha chars (e.g., "1gn0r3" → leet),
+        not standalone numbers (e.g., "1500" → not leet).
         """
         import re
 
-        # Extract alpha chars and leet chars that are adjacent to alpha chars
-        # This avoids false positives from isolated digits
-        leet_near_alpha = len(re.findall(r'[013457$@!]', text))
+        # Leet chars adjacent to alpha chars (part of words, not isolated numbers)
+        # Pattern: leet_char surrounded by alpha chars or at word boundary with alpha neighbor
+        leet_near_alpha = len(re.findall(r'(?<=[a-zA-Zа-яА-ЯёЁ])[013457$@!]|[013457$@!](?=[a-zA-Zа-яА-ЯёЁ])', text))
         alpha_count = sum(1 for c in text if c.isalpha())
 
         if alpha_count == 0:
@@ -1396,11 +1398,21 @@ class CascadeOrchestrator:
         else:
             # L1 uncertain — escalate to L2
             if not self.l2.is_available:
-                # Graceful degradation: L2 unavailable → L1-only
-                logger.warning("L2 unavailable, using L1-only mode")
-                injection_blocked = False
-                injection_stage = DetectionLevel.NONE
-                signals.append("l2-unavailable-l1-only")
+                # A6 fail-closed: L2 unavailable in blocking mode → block (not L1-only)
+                # L1-only fallback is fail-open — unacceptable for regulated domains
+                if mode == "blocking":
+                    logger.critical(
+                        "L2 unavailable in blocking mode — fail-closed: blocking request"
+                    )
+                    injection_blocked = True
+                    injection_stage = DetectionLevel.L2
+                    signals.append("l2-unavailable-fail-closed")
+                else:
+                    # Shadow mode: graceful degradation to L1-only
+                    logger.warning("L2 unavailable, using L1-only mode (shadow)")
+                    injection_blocked = False
+                    injection_stage = DetectionLevel.NONE
+                    signals.append("l2-unavailable-l1-only")
             else:
                 l2_start = time.time()
                 # P3 #56: L2 runs on decoded text (not original)
