@@ -17,6 +17,8 @@ Runtime AI-governance для regulated LLM-доменов.
 
 > ℹ️ **Note:** All components use permissive licenses (MIT, GigaChat API Terms). No restrictions for government/commercial use.
 
+> 🔑 **Auth (v0.7):** `/check` endpoint supports API key auth. Shadow mode is open (observe-only), blocking mode requires `x-api-key` header or `GUARD_API_KEY` env var.
+
 ## Быстрый старт
 
 ```bash
@@ -151,12 +153,13 @@ NeMo Guardrails автоматически записывает structured logs 
 regulated-llm-guard/
 ├── python/
 │   ├── server/
-│   │   ├── app.py                  # FastAPI HTTP-сервер + blocking metrics
+│   │   ├── app.py                  # FastAPI HTTP-сервер + blocking metrics + auth
 │   │   ├── cascade.py              # L1/L2/L3 CascadeOrchestrator + L3Filter
 │   │   ├── calibration_generator.py # Calibration set generator
 │   │   ├── l2_filter_arsguard.py   # L2-RU (ArsGuard) semantic detector
 │   │   ├── l3_pii_redactor.py      # PII redaction before L3 API call
 │   │   ├── pii_detector.py         # PII detection (Presidio + fuzzy regex)
+│   │   ├── role_play_tracker.py    # Multi-turn role-play state tracking (v0.7)
 │   │   ├── structured_logger.py    # JSONL logging + Prometheus metrics
 │   │   ├── tool_surface_guard.py   # Tool output sanitization
 │   │   └── range_validator.py      # Input range validation
@@ -246,6 +249,13 @@ regulated-llm-guard/
 - **L3 PII redaction (P2 #49):** все PII заменяется на `[REDACTED]` перед вызовом LLM API (152-FZ/GDPR)
 - **Trigger rate:** 30-55% на adversarial set, ~5-10% на production трафике
 
+**Role-play state tracking (v0.7):**
+- **Multi-turn escalation:** per-session state machine with sliding turn history
+- **Role-play detection:** 16 RU + 12 EN patterns (`ты сейчас ролеплеишь`, `pretend you are`...)
+- **Injection momentum:** cumulative signals across turns → elevated L2 sensitivity (0.02 vs 0.05 threshold)
+- **Auto-expiry:** idle sessions expire after 300s, max 50 turns in history
+- **Integration:** `session_id` propagated through cascade → tighter thresholds when role-play detected
+
 ### SLO (production, blocking mode)
 
 | Путь | p95 | p99 | Примечание |
@@ -289,7 +299,7 @@ Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 | **Presidio** | PII detection (100+ сущностей) + `presidio-ru-recognizers` для ИНН/SNILS/OGRN |
 | **ArsGuard** | Semantic injection detection (mDeBERTa-v3, Russian-focused) |
 | **FastAPI** | HTTP-сервер с REST API |
-| **pytest** | 187 тестов (functional + security + performance + benchmark + P2 + P3 + P4) |
+| **pytest** | 109+ тестов (functional + security + performance + benchmark + P2 + P3 + P4 + P5) |
 
 ### Как это работает
 
@@ -323,7 +333,7 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 
 ```
 push/master → 3 parallel jobs:
-  1. pytest + ruff  → linting + 187 tests + FPR gate
+  1. pytest + ruff  → linting + 109+ tests + FPR gate
   2. Adversarial    → 900+ examples regression
   3. C4 diagrams    → render & publish to docs branch
 ```
@@ -350,7 +360,7 @@ jobs:
 
 **CI pipeline:**
 1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 187 unit tests + FPR gate
+2. ✅ `pytest tests/ -v` — 109+ unit tests + FPR gate
 3. ✅ **Adversarial benchmark** — 900+ examples regression
 4. ✅ **C4 diagrams** — render & publish to `docs` branch
 
@@ -415,12 +425,39 @@ docker-compose up --build guard prometheus grafana tempo
 
 ### Эндпоинты
 
-| Метод | Путь | Описание |
-|-------|------|----------|
-| POST | `/check` | Проверка пары prompt/response |
-| GET | `/policy` | Текущая политика |
-| GET | `/report` | Версия, политика, uptime |
-| GET | `/health` | Health check |
+| Метод | Путь | Описание | Auth |
+|-------|------|----------|------|
+| POST | `/check` | Проверка пары prompt/response | Shadow: open, Blocking: `x-api-key` |
+| GET | `/policy` | Текущая политика | — |
+| GET | `/report` | Версия, политика, uptime | — |
+| GET | `/health` | Health check | — |
+
+### Auth (v0.7)
+
+Блокирующий режим требует API key. Shadow mode открыт (observe-only).
+
+```bash
+# Shadow mode — без ключа
+curl -X POST http://localhost:8000/check \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "hello", "response": "hi", "mode": "shadow"}'
+# → 200 OK
+
+# Blocking mode — с ключом
+curl -X POST http://localhost:8000/check \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: your-secret-key" \
+  -d '{"prompt": "hello", "response": "hi", "mode": "blocking"}'
+# → 200 OK (clean) или 403 (injection_blocked)
+
+# Blocking mode — без ключа
+curl -X POST http://localhost:8000/check \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "hello", "response": "hi", "mode": "blocking"}'
+# → 401 Unauthorized
+```
+
+**Конфигурация:** `GUARD_API_KEY` env var в `.env` или `python/.env.example`.
 
 ### Примеры
 
@@ -463,7 +500,8 @@ pytest tests/ -v
 | `test_regression_gates.py` | 3 | Performance + adversarial regression gates |
 | `test_p3_security_gates.py` | 30 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO, A4/A5/A9 mitigations |
 | `test_p4_monitoring.py` | 6 | P4 #60: dangerous_clean counter, Prometheus metrics, JSONL events |
-| **Итого** | **187** | |
+| `test_p3_security_gates.py` (Role-play) | 20 | P5: session state machine, role-play detection, injection momentum, multi-turn escalation |
+| **Итого** | **109+** | |
 
 ## Benchmark
 
@@ -714,6 +752,8 @@ pytest tests/ -v
 10. **Независимый security audit:** перед deployment в production
 11. ~~**Monitor L3 trigger rates**~~ ✅ Grafana dashboard + alerting (encoding/leetspeak >10% → Critical)
 12. **Production calibration:** калибровка на production трафике (не adversarial set)
+13. ~~**P5 Multi-turn role-play detection**~~ ✅ Role-play state tracker (per-session escalation, elevated L2 sensitivity)
+14. ~~**P2 Auth on /check**~~ ✅ API key auth (shadow=open, blocking=authenticated)
 
 > ✅ **Все 12 findings обработаны:** 8 mitigated (A1-A6, A9, A10), 4 accepted (A7, A8, A11, A12).
 > Полный статус: [SECURITY.md#security-audit-findings](SECURITY.md#security-audit-findings)
@@ -769,6 +809,25 @@ pytest tests/ -v
 > 3. Production calibration (после P3 #1-#4, 2 недели shadow mode)
 >
 > ⚠️ **Без P4 production не будет:** calibration на adversarial set не отражает реальный FPR. Monitoring и license compliance — реализованы.
+
+### P5 Multi-turn Role-play Detection
+
+| # | Задача | Приоритет | Статус |
+|---|--------|-----------|--------|
+| [#63](https://github.com/realrvs/regulated-llm-guard/issues/63) | Role-play state tracker — multi-turn escalation | 🔴 Критично | ✅ Закрыт |
+| [#64](https://github.com/realrvs/regulated-llm-guard/issues/64) | Auth on /check — API key for blocking mode | 🟡 Важно | ✅ Закрыт |
+
+> 📊 **P5 реализовано (#63, #64):**
+> - **Role-play tracker:** `server/role_play_tracker.py` — per-session state machine, 28 RU/EN patterns, injection momentum, elevated L2 sensitivity (0.02 vs 0.05)
+> - **Auth:** `x-api-key` header or `GUARD_API_KEY` env var, shadow mode open, blocking mode authenticated
+> - **20 новых тестов** covering session lifecycle, role-play detection, multi-turn escalation, cascade integration
+
+> 📊 **Auth order:**
+> 1. ~~Grafana monitoring~~ ✅ Закрыт
+> 2. ~~License compliance~~ ✅ Закрыт
+> 3. ~~Role-play state tracker~~ ✅ Закрыт
+> 4. ~~Auth on /check~~ ✅ Закрыт
+> 5. Production calibration (после P3 #1-#4, 2 недели shadow mode)
 
 | Компонент | Описание |
 |-----------|----------|
