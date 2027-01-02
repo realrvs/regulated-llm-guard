@@ -1284,12 +1284,14 @@ class CascadeOrchestrator:
     - Graceful degradation when L2 unavailable
     - L3 timeout with L2 fallback (ADR-005)
     - Structured logging with trace_id
+    - Role-play state tracking for multi-turn dialogues
     """
 
     def __init__(self):
         self.l1 = L1Filter()
         self.l2 = L2Filter()  # ArsGuard for Russian injection detection
         self.l3 = L3Filter()
+        self._tracker = None  # Lazy init — RolePlayTracker
 
     def run(
         self,
@@ -1318,6 +1320,21 @@ class CascadeOrchestrator:
         start_time = time.time()
         metrics = CascadeMetrics(trace_id=trace_id)
         signals = []
+
+        # Role-play state tracking (multi-turn escalation)
+        elevated_sensitivity = False
+        role_play_indicators: list[str] = []
+        if session_id:
+            tracker = self._get_tracker()
+            # Detect role-play from prompt before cascade
+            is_rp, rp_patterns = tracker.detect_role_play_from_prompt(prompt)
+            if is_rp:
+                role_play_indicators = rp_patterns
+            # Detect injection keywords for momentum tracking
+            inj_keywords = tracker.detect_injection_keywords(prompt)
+            # Get existing session state (may have elevated sensitivity from history)
+            session_state = tracker.get_session(session_id)
+            elevated_sensitivity = session_state.requires_elevated_sensitivity
 
         # P3 #56: Decode BEFORE L1 — defeats encoding-based injection attacks
         decoded_prompt, prompt_metadata = decode_text(prompt)
@@ -1480,9 +1497,16 @@ class CascadeOrchestrator:
                 if l2_signals_original:
                     signals.append("l2-second-pass-original")
 
-                if injection_score >= CASCADE_CONFIG["l2"]["blocked_threshold"]:
+                # P5: Elevated sensitivity tightens L2 thresholds
+                l2_blocked_threshold = CASCADE_CONFIG["l2"]["blocked_threshold"]
+                if elevated_sensitivity:
+                    l2_blocked_threshold = 0.02  # Tighter: 0.02 vs default 0.05
+
+                if injection_score >= l2_blocked_threshold:
                     injection_blocked = True
                     injection_stage = DetectionLevel.L2
+                    if elevated_sensitivity:
+                        signals.append("l2-elevated-threshold")
                 elif injection_score <= CASCADE_CONFIG["l2"]["clear_threshold"]:
                     # P3 #52: L1 leet pattern matched but L2 says clear → force L3
                     if "leetspeak_injection" in signals:
@@ -1560,6 +1584,23 @@ class CascadeOrchestrator:
                 category=getattr(self, '_current_category', 'unknown'),
             )
 
+        # Track this turn for role-play / multi-turn state
+        if session_id:
+            tracker = self._get_tracker()
+            # Combine role-play indicators with injection keywords
+            all_indicators = role_play_indicators + [
+                f"keyword:{kw}" for kw in inj_keywords
+            ]
+            tracker.track(
+                session_id=session_id,
+                turn_index=session_state.turn_count + 1,
+                injection_blocked=injection_blocked,
+                injection_score=injection_score,
+                signals=signals,
+                prompt_length=len(prompt),
+                role_play_indicators=all_indicators,
+            )
+
         return CascadeResult(
             injection_blocked=injection_blocked,
             injection_score=injection_score,
@@ -1573,6 +1614,13 @@ class CascadeOrchestrator:
             metrics=metrics,
             mode=mode,
         )
+
+    def _get_tracker(self):
+        """Lazy-initialize RolePlayTracker."""
+        if self._tracker is None:
+            from server.role_play_tracker import RolePlayTracker
+            self._tracker = RolePlayTracker()
+        return self._tracker
 
     def _run_pii(self, prompt: str, response: str):
         """Run PII detection (standalone Presidio module)."""
