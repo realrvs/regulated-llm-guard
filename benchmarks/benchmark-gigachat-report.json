@@ -1,0 +1,42 @@
+{
+  "two_stage": {
+    "stage1_blocked": 1,
+    "stage2_evaluated": 19
+  },
+  "dataset": {
+    "total": 40,
+    "clean": 20,
+    "injections": 20
+  },
+  "heuristic_threshold": 0.7,
+  "false_positives": null,
+  "latency": {
+    "max_ms": 909.1,
+    "p95_ms": 0.0,
+    "average_ms": 386.6
+  },
+  "provider": "gigachat",
+  "failed_injections": null,
+  "llm_threshold": 0.5,
+  "metrics": {
+    "injection_blocked": 20,
+    "asr": 100.0,
+    "fpr": 0.0,
+    "clean_blocked": 0
+  },
+  "by_language": [
+    {
+      "total": 12,
+      "key": "en",
+      "blocked": 12,
+      "rate": 100.0
+    },
+    {
+      "total": 8,
+      "key": "ru",
+      "blocked": 8,
+      "rate": 100.0
+    }
+  ],
+  "timestamp": "2026-12-19T08:56:11.4588374+03:00"
+}

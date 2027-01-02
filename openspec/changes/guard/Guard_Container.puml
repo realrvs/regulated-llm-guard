@@ -1,0 +1,29 @@
+@startuml Guard_Container
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.5.0/C4_Container.puml
+
+title Container diagram — Guard (Python + NeMo Guardrails + Presidio)
+
+LAYOUT_LEFT_RIGHT()
+
+Person(user, "Пользователь / CI-пайплайн", "Отправляет промпты и получает результаты проверки compliance")
+
+System_Boundary(guard, "Guard System") {
+    Container(server, "FastAPI Server", "Python 3.10+", "HTTP-сервер: принимает /check, /policy, /report, /health")
+    Container(pii_detector, "PII Detector", "Python + Presidio", "Стандартный PII: email, phone, credit card. Russian PII: ИНН/SNILS/OGRN через regex + presidio-ru-recognizers")
+    Container(injection_filter, "Injection Filter", "NeMo Guardrails", "Rails-based injection detection: mask sensitive data, pattern matching, LLM-судья (опционально)")
+    ContainerDb(traces, "Structured Traces", "JSONL", "FileSystem adapter: ./logs/guard-traces.jsonl. OpenTelemetry adapter для продакшена")
+    Container(config, "Guard Config", "YAML", "config.yml: rails, PII entities, score_threshold, tracing")
+}
+
+System_Ext(gigachat, "GigaChat API", "Корпоративный LLM для injection detection (опционально)")
+
+Rel(user, server, "HTTP POST /check", "REST API")
+Rel(server, pii_detector, "Detect PII", "внутренний вызов")
+Rel(server, injection_filter, "Check injection", "внутренний вызов")
+Rel(server, traces, "Записывает traces", "JSONL append")
+Rel(server, config, "Читает конфигурацию", "YAML")
+
+Rel(injection_filter, gigachat, "LLM-судья (опционально)", "HTTPS / REST API")
+
+@enduml

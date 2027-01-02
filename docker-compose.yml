@@ -1,0 +1,92 @@
+# ArSGuard Docker Compose
+#
+# Profiles:
+#   docker-compose --profile guard-only up          # Guard server only (lightweight)
+#   docker-compose --profile observability up       # Full stack: guard + Prometheus + Grafana
+#   docker-compose up                               # Default: observability stack
+#
+# Resource limits:
+#   L2 ONNX model ~300MB RAM, guard total ~500MB
+#   Prometheus ~256MB, Grafana ~256MB
+
+version: "3.8"
+
+services:
+  # ============================================================
+  # Guard Server (L1+L2+L3 cascade detection)
+  # ============================================================
+  guard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.guard
+    container_name: guard
+    ports:
+      - "8000:8000"
+    environment:
+      - GUARD_CONFIG_DIR=/app/configs
+      - L3_API_KEY=${L3_API_KEY:-}
+      - L3_MODEL=${L3_MODEL:-}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - ./python:/app
+      - guard-logs:/app/logs
+    # L2 ONNX ~300MB, guard total ~500MB
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+    profiles: ["guard-only", "observability"]
+
+  # ============================================================
+  # Observability Stack
+  # ============================================================
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: guard-prometheus
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+      - "--storage.tsdb.retention.time=7d"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+    profiles: ["observability"]
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: guard-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./docker/grafana/datasources:/etc/grafana/provisioning/datasources
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards
+      - ./docker/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+    profiles: ["observability"]
+
+volumes:
+  guard-logs:
+  prometheus-data:
+  grafana-data:

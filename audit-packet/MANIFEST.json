@@ -1,0 +1,67 @@
+{
+  "package_name": "regulated-llm-guard-audit-packet",
+  "version": "0.4.0",
+  "generated_at_utc": "2026-12-31T05:26:00Z",
+  "repo": "https://github.com/realrvs/regulated-llm-guard",
+  "commit_sha": "75cace10d006a59084fc18d6eed973321600cccb",
+  "commit_message": "docs: update README — Security Audit findings (A1-A12), leetspeak limitation, P3 partial status, test table fix",
+  "commit_date": "2026-12-30T11:20:56+03:00",
+  "branch": "master",
+  "dirty_working_tree": false,
+  "tags": [],
+  "tool_versions": {
+    "python": "3.10+",
+    "onnxruntime": ">=1.16.0",
+    "pytest": ">=7.4.0"
+  },
+  "description": "Security audit packet for external auditors (AppSec/red-team and legal/compliance). Contains findings, PoCs, SBOM, license triage.",
+  "files": [
+    {
+      "path": "MANIFEST.json",
+      "sha256": "EFC0EC35984E16ADD1245776042E3342D1629867788CE2A6F818ACF96C3BA2B4",
+      "size_bytes": 8135
+    },
+    {
+      "path": "EXECUTIVE_SUMMARY.md",
+      "sha256": "A8B53DCE366D5A2B9852F8022A6ED84B7D02D0082C628E68DB552F94E1574DB0",
+      "size_bytes": 1084
+    },
+    {
+      "path": "security/findings.md",
+      "sha256": "681C40DBEFBF077B4834485E66FFEECEB9B4D9892B07B2DCE83ADEC80DDD51C3",
+      "size_bytes": 12439
+    },
+    {
+      "path": "security/findings.json",
+      "sha256": "44718C9F21C74A45DA17D4B6B02732A89103A9B47DEB905F652A8BAE94AFADDD",
+      "size_bytes": 11653
+    },
+    {
+      "path": "security/unverified_leads.md",
+      "sha256": "FC1189288BA18D9B87EE7320A897BEB473E4D98D103BBD18C96303FC3E5B0B51",
+      "size_bytes": 6828
+    },
+    {
+      "path": "compliance/sbom.csv",
+      "sha256": "BD746F3B39B44EA36DED40CB1819B54804B6214502EAA417D4D8B9A09AE7FA47",
+      "size_bytes": 1969
+    },
+    {
+      "path": "compliance/license_triage.md",
+      "sha256": "A81478869CC66C4A0EC6229BADDD9A4CA657E4ADBD7B10B5F3AC6D8DA569E13C",
+      "size_bytes": 9480
+    },
+    {
+      "path": "CHECKLIST_HANDOFF.md",
+      "sha256": "F5BEF8BE595AEA7BEE3BF0C350AA3B64F4A2C709191BFA229C2BC304BAD245C5",
+      "size_bytes": 6836
+    }
+  ],
+  "file_count": 8,
+  "notes": [
+    "All findings are tied to commit 75cace10d006a59084fc18d6eed973321600cccb",
+    "No real secrets, API keys, or production PII included",
+    "All test data is synthetic (validated INN/SNILS checksums only)",
+    "PoC pytest files are in python/tests/pocs/ (not included in MANIFEST)"
+  ]
+}

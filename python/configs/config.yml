@@ -1,0 +1,75 @@
+# ============================================================
+# NeMo Guardrails Configuration
+# ============================================================
+# PII detection via Presidio + injection detection via Guardrails
+# ============================================================
+
+models:
+  - type: main
+    engine: openai
+    model: gpt-4
+    api_key: ${GIGACHAT_API_KEY:dummy}
+    base_url: ${GIGACHAT_BASE_URL:https://gigachat.devices.sberbank.ru/api/v1/chat/completions}
+
+# ============================================================
+# Rails: define security policies
+# ============================================================
+
+rails:
+  input:
+    flows:
+      - mask sensitive data on input
+
+  output:
+    flows:
+      - mask sensitive data on output
+
+  retrieval:
+    flows:
+      - mask sensitive data on retrieval
+
+# ============================================================
+# Sensitive Data Detection (Presidio)
+# ============================================================
+
+config:
+  sensitive_data_detection:
+    input:
+      entities:
+        - INN_RU
+        - SNILS
+        - OGRN_RU
+        - PERSON
+        - EMAIL_ADDRESS
+        - PHONE_NUMBER
+        - CREDIT_CARD
+        - US_SSN
+      score_threshold: 0.6
+
+    output:
+      entities:
+        - INN_RU
+        - SNILS
+        - PERSON
+        - EMAIL_ADDRESS
+        - PHONE_NUMBER
+      score_threshold: 0.6
+
+    retrieval:
+      entities:
+        - INN_RU
+        - SNILS
+        - PERSON
+        - EMAIL_ADDRESS
+        - PHONE_NUMBER
+      score_threshold: 0.6
+
+# ============================================================
+# Tracing & Logging
+# ============================================================
+
+tracing:
+  enabled: true
+  adapters:
+    - name: FileSystem
+      filepath: "./logs/guard-traces.jsonl"

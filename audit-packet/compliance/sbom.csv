@@ -1,0 +1,24 @@
+component_name,component_type,version,license,source,commercial_use,data_residency,blocker
+regulated-llm-guard (code),Python package,0.4.0,MIT,Local repo (GitHub: realrvs/regulated-llm-guard),Yes,Local (Russia),No
+nemoguardrails,Python package,>=0.25.0,Apache 2.0,PyPI (NVIDIA),Yes,Local (no API),No
+presidio-analyzer,Python package,>=2.2.0,Apache 2.0,PyPI (Microsoft),Yes,Local (no API),No
+presidio-anonymizer,Python package,>=2.2.0,Apache 2.0,PyPI (Microsoft),Yes,Local (no API),No
+spacy,Python package,>=3.7.0,MIT,PyPI,Yes,Local (no API),No
+fastapi,Python package,>=0.104.0,MIT,PyPI,Yes,Local (no API),No
+uvicorn,Python package,>=0.24.0,BSD-3-Clause,PyPI,Yes,Local (no API),No
+pydantic,Python package,>=2.5.0,MIT,PyPI,Yes,Local (no API),No
+onnxruntime,Python package,>=1.16.0,MIT,PyPI,Yes,Local (no API),No
+transformers,Python package,>=4.35.0,Apache 2.0,PyPI (HuggingFace),Yes,Local (no API),No
+scikit-learn,Python package,>=1.3.0,BSD-3-Clause,PyPI,Yes,Local (no API),No
+arsguard,Python package,>=0.1.0,MIT,PyPI (arsentev-ai),Yes,Local (no API),No
+pytest,Python package (dev),>=7.4.0,MIT,PyPI (dev),N/A,N/A,No
+pytest-asyncio,Python package (dev),>=0.23.0,Apache 2.0,PyPI (dev),N/A,N/A,No
+pytest-cov,Python package (dev),>=4.1.0,MIT,PyPI (dev),N/A,N/A,No
+httpx,Python package (dev),>=0.25.0,BSD-3-Clause,PyPI (dev),N/A,N/A,No
+ruff,Python package (dev),>=0.1.0,MIT,PyPI (dev),N/A,N/A,No
+presidio-ru-recognizers,Python package,,Apache 2.0,PyPI (Microsoft),Yes,Local (no API),No
+en_core_web_lg,spaCy model,,MIT,PyPI (spaCy),Yes,Local (no API),No
+ru_core_news_sm,spaCy model,,MIT,PyPI (spaCy),Yes,Local (no API),No
+Prompt Guard 2 86M ONNX,ML model (L2),0.1.0,Meta Llama Community License,HuggingFace (gravitee-io),Yes (with AUP),Local (ONNX),Yes (AUP legal review)
+ArsGuard mDeBERTa-v3,ML model (L2-RU),latest,MIT,HuggingFace (arsentev-ai),Yes,Local (pip install),No
+GigaChat API,LLM API (L3),latest,GigaChat API Terms,SberCloud,Yes (with API key),Russia (SberCloud),No

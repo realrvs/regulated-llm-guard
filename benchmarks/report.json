@@ -1,0 +1,40 @@
+{
+  "timestamp": "2026-12-30T06:56:53.812953+00:00",
+  "config": {
+    "mode": "shadow",
+    "normal_count": 100,
+    "injection_count": 50,
+    "l3_timeout_shadow": "1s"
+  },
+  "latency": {
+    "normal": {
+      "mean_ms": 247.11,
+      "p50_ms": 0.0,
+      "p95_ms": 1.03,
+      "p99_ms": 24665.05,
+      "max_ms": 24665.05
+    },
+    "injection": {
+      "mean_ms": 0.48,
+      "p50_ms": 0.51,
+      "p95_ms": 1.53,
+      "p99_ms": 3.02,
+      "max_ms": 3.02
+    }
+  },
+  "detection": {
+    "fpr": 0.0,
+    "fpr_pct": "0.0%",
+    "recall": 0.16,
+    "recall_pct": "16.0%",
+    "l3_trigger_rate": 0.0
+  },
+  "cost_estimate": {
+    "description": "Cost per 1k requests (shadow mode, L3 trigger rate based)",
+    "normal_requests": 100,
+    "injection_requests": 50,
+    "l3_trigger_pct": "0.0%",
+    "l3_cost_per_request": "TBD (depends on provider)",
+    "total_cost_per_1k": "TBD"
+  }
+}
