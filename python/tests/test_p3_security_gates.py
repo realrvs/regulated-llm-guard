@@ -1439,7 +1439,6 @@ class TestCascadeRolePlayIntegration:
     def test_cascade_elevated_from_tracker(self):
         """Elevated sensitivity from tracker tightens L2 thresholds."""
         from server.cascade import CascadeOrchestrator
-        from server.role_play_tracker import RolePlayTracker
 
         cascade = CascadeOrchestrator()
         tracker = cascade._get_tracker()
