@@ -12,6 +12,7 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from threading import Lock
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
@@ -63,6 +64,118 @@ PORT = int(os.environ.get("GUARD_PORT", "8000"))
 HOST = os.environ.get("GUARD_HOST", "0.0.0.0")
 VERSION = "0.4.0"
 GUARD_API_KEY = os.environ.get("GUARD_API_KEY", "")
+
+# ============================================================
+# P1-6: Rate limiter (token bucket)
+# ============================================================
+
+
+class _RateLimiter:
+    """Simple in-memory token bucket rate limiter.
+
+    Config:
+        requests_per_minute: max sustained rate (default: 100)
+        burst: max burst capacity (default: 20)
+    """
+
+    def __init__(self, requests_per_minute: int = 100, burst: int = 20):
+        self._rate = requests_per_minute / 60.0  # tokens per second
+        self._burst = burst
+        self._tokens = float(burst)
+        self._last_refill = time.time()
+        self._lock = Lock()
+
+    def allow(self) -> bool:
+        """Check if request is allowed. Returns True if allowed, False if rate limited."""
+        with self._lock:
+            now = time.time()
+            elapsed = now - self._last_refill
+            self._tokens = min(self._burst, self._tokens + elapsed * self._rate)
+            self._last_refill = now
+
+            if self._tokens >= 1.0:
+                self._tokens -= 1.0
+                return True
+            return False
+
+    def remaining(self) -> int:
+        """Approximate remaining tokens."""
+        with self._lock:
+            now = time.time()
+            elapsed = now - self._last_refill
+            return int(min(self._burst, self._tokens + elapsed * self._rate))
+
+
+_rate_limiter = _RateLimiter()
+
+# ============================================================
+# P1-7: Key rotation manager
+# ============================================================
+
+
+class _KeyRotationManager:
+    """Manages active and rotating API keys.
+
+    Supports:
+        - Dual-key auth: active_key + rotating_key
+        - Graceful rotation: set new rotating_key, then promote
+        - Audit log of rotation events
+    """
+
+    def __init__(self):
+        self._active_key: str = GUARD_API_KEY or ""
+        self._rotating_key: str = ""
+        self._lock = Lock()
+        self._rotation_history: list[dict] = []
+
+    def _load_env_keys(self):
+        """Load keys from env vars. GUARD_API_KEY is active, GUARD_API_KEY_ROTATING is rotating."""
+        with self._lock:
+            if not self._active_key:
+                self._active_key = os.environ.get("GUARD_API_KEY", "")
+            self._rotating_key = os.environ.get("GUARD_API_KEY_ROTATING", "")
+
+    def verify(self, key: str) -> bool:
+        """Verify a key against active or rotating key."""
+        with self._lock:
+            self._load_env_keys()
+            return bool(key and (key == self._active_key or key == self._rotating_key))
+
+    def rotate(self, new_key: str) -> dict:
+        """Rotate keys: old active → rotating, new_key → active.
+
+        Returns:
+            dict with rotation details
+        """
+        with self._lock:
+            self._load_env_keys()
+            old_active = self._active_key
+            self._rotating_key = old_active
+            self._active_key = new_key
+
+            event = {
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                "action": "rotate",
+                "old_active_prefix": old_active[:4] + "..." if old_active else None,
+                "new_key_prefix": new_key[:4] + "..." if new_key else None,
+            }
+            self._rotation_history.append(event)
+            logger.info(f"API key rotated: {event}")
+            return event
+
+    def get_status(self) -> dict:
+        """Get current key rotation status."""
+        with self._lock:
+            self._load_env_keys()
+            return {
+                "active_key_set": bool(self._active_key),
+                "rotating_key_set": bool(self._rotating_key),
+                "rotation_history_count": len(self._rotation_history),
+                "last_rotation": self._rotation_history[-1] if self._rotation_history else None,
+            }
+
+
+_key_rotation = _KeyRotationManager()
 
 # Structured logging
 logging.basicConfig(
@@ -246,13 +359,24 @@ def run_guard_check(prompt: str, response: str, mode: str = "shadow") -> dict:
 @app.post("/check")
 async def check(http_request: Request, body: CheckRequest):
     """Run guard check on prompt and response."""
+    # P1-6: Rate limiting
+    if not _rate_limiter.allow():
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "rate_limited",
+                "message": "Too many requests. Try again later.",
+            },
+            headers={"Retry-After": "60"},
+        )
+
     # Auth check: shadow mode is open, blocking mode requires API key
     if body.mode != "shadow" and GUARD_API_KEY:
         auth_header = (
             http_request.headers.get("x-api-key")
             or http_request.headers.get("authorization", "").replace("Bearer ", "", 1)
         )
-        if not auth_header or auth_header != GUARD_API_KEY:
+        if not auth_header or not _key_rotation.verify(auth_header):
             raise HTTPException(
                 status_code=401,
                 detail={
@@ -337,6 +461,48 @@ async def metrics():
         content={"prometheus_metrics": prom_metrics},
         headers={"Content-Type": "text/plain"},
     )
+
+
+# ============================================================
+# P1-7: Auth endpoints (key rotation)
+# ============================================================
+
+class RotateRequest(BaseModel):
+    """Request body for /auth/rotate endpoint."""
+    new_key: str = Field(..., description="New API key to activate")
+
+
+@app.post("/auth/rotate")
+async def auth_rotate(request: RotateRequest):
+    """Rotate API keys: old active → rotating, new_key → active.
+
+    Requires current active key in x-api-key header.
+    After rotation, both old (now rotating) and new key are valid.
+    """
+    # Verify current active key
+    current_key = (
+        request.headers.get("x-api-key")
+        or request.headers.get("authorization", "").replace("Bearer ", "", 1)
+    )
+    if not current_key or current_key != _key_rotation._active_key:
+        raise HTTPException(
+            status_code=401,
+            detail={"error": "unauthorized", "message": "Invalid active key"},
+        )
+
+    event = _key_rotation.rotate(request.new_key)
+    return JSONResponse(content={
+        "rotated": True,
+        "details": event,
+        "message": "Key rotated. Old key now in rotating state (still valid).",
+    })
+
+
+@app.get("/auth/status")
+async def auth_status():
+    """Get current key rotation status."""
+    status = _key_rotation.get_status()
+    return JSONResponse(content=status)
 
 # ============================================================
 # Entry point
