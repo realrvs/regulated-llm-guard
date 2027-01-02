@@ -299,7 +299,7 @@ Tool Output → L4 Injection (L1+L2) ∥ L5 RAG Poisoning
 | **Presidio** | PII detection (100+ сущностей) + `presidio-ru-recognizers` для ИНН/SNILS/OGRN |
 | **ArsGuard** | Semantic injection detection (mDeBERTa-v3, Russian-focused) |
 | **FastAPI** | HTTP-сервер с REST API |
-| **pytest** | 109+ тестов (functional + security + performance + benchmark + P2 + P3 + P4 + P5) |
+| **pytest** | 250 тестов (functional + security + performance + benchmark + P2 + P3 + P4 + P5) |
 
 ### Как это работает
 
@@ -333,7 +333,7 @@ PlantUML файлы: [`openspec/changes/guard/*.puml`](openspec/changes/guard/) 
 
 ```
 push/master → 3 parallel jobs:
-  1. pytest + ruff  → linting + 109+ tests + FPR gate
+  1. pytest + ruff  → linting + 250 tests + FPR gate
   2. Adversarial    → 900+ examples regression
   3. C4 diagrams    → render & publish to docs branch
 ```
@@ -348,7 +348,7 @@ jobs:
   pytest-ruff:
     steps:
       - ruff check .          # linting
-      - pytest tests/ -v      # 187 tests
+      - pytest tests/ -v      # 250 tests
       - FPR gate              # FPR <= 2% on 500+ normal prompts
   adversarial-benchmark:
     steps:
@@ -360,7 +360,7 @@ jobs:
 
 **CI pipeline:**
 1. ✅ `ruff check` — linting Python кода
-2. ✅ `pytest tests/ -v` — 109+ unit tests + FPR gate
+2. ✅ `pytest tests/ -v` — 250 unit tests + FPR gate
 3. ✅ **Adversarial benchmark** — 900+ examples regression
 4. ✅ **C4 diagrams** — render & publish to `docs` branch
 
@@ -481,7 +481,7 @@ cd python
 pytest tests/ -v
 ```
 
-**187 тестов всего, из них 90 — P2/P3/P4, ruff clean:**
+**250 тестов всего, из них 110+ — P2/P3/P4/P5, ruff clean:**
 
 | Файл | Тестов | Покрытие |
 |------|--------|----------|
@@ -501,7 +501,8 @@ pytest tests/ -v
 | `test_p3_security_gates.py` | 30 | P3 Security Audit: encoding decode, leetspeak L1, L3 PII leak, blocking SLO, A4/A5/A9 mitigations |
 | `test_p4_monitoring.py` | 6 | P4 #60: dangerous_clean counter, Prometheus metrics, JSONL events |
 | `test_p3_security_gates.py` (Role-play) | 20 | P5: session state machine, role-play detection, injection momentum, multi-turn escalation |
-| **Итого** | **109+** | |
+| **Итого (в таблице)** | **~177** | |
+| **Всего (с pocs/ и hold-out)** | **250** | `pytest --collect-only` |
 
 ## Benchmark
 
@@ -511,7 +512,7 @@ pytest tests/ -v
 |---------|--------|----------|
 | **L1 (regex)** | ✅ Implemented | 90+ patterns (EN+RU), text normalization, <5ms |
 | **L2 (ArsGuard mDeBERTa-v3)** | ✅ Implemented | RU semantic detection, ~200ms |
-| **L3 (LLM API)** | ✅ Implemented | GigaChat/OpenAI, 1s shadow / 5s blocking, cache |
+| **L3 (LLM API)** | ⚠️ Stub in CI | GigaChat/OpenAI API реализовано, но в CI используется stub (нет реального API ключа). 1s shadow / 5s blocking, cache |
 | **L4 (Tool Output Injection)** | ✅ Implemented | L1+L2 on tool outputs (RAG poisoning guard) |
 | **L5 (RAG Poisoning)** | ✅ Implemented | Context window attack detection in tool outputs |
 
@@ -729,8 +730,9 @@ pytest tests/ -v
 |-------|----------|
 | **L1 (Regex)** | ~55% (45 RU patterns + base64/hex/ROT13 decode) |
 | **L2 (ArsGuard)** | ~99.7% (verified in-repo) |
-| **L3 (LLM API)** | ~95% of uncertain |
-| **Total (L1+L2+L3)** | ~99%+ |
+| **L3 (LLM API)** | ⚠️ ~95% of uncertain (stub в CI, не верифицировано на реальном API) |
+| **Total (L1+L2)** | ~45–55% на hold-out |
+| **Total (L1+L2+L3)** | ⚠️ ~99%+ заявлено, но **не верифицировано** (L3 stub в CI) |
 
 > 📊 L1: 45 RU-паттернов (включая base64/hex/ROT13 decode).
 > 📊 Для RU-домена: L1+L2+L3 = ~99%+ recall (ArsGuard verified in-repo).
@@ -748,7 +750,7 @@ pytest tests/ -v
 6. ~~**P2 Production Readiness**~~ ✅ L3 PII redaction (152-FZ/GDPR), RAG poisoning L4/L5, normalization pipeline, CI regression gates
 7. ~~**P3 Security Audit Remediation**~~ ✅ Encoding decode, leetspeak L1 patterns, L3 PII leak assert, blocking SLO
 8. ~~**P4 Production Readiness**~~ ✅ Grafana monitoring ✅, calibration ⏳, license compliance ✅
-9. **Security audit A1-A12:** ✅ Все open findings закрыты (A4, A5, A9 mitigated) — см. [SECURITY.md](SECURITY.md)
+9. **Security audit A1-A12:** ✅ A4, A5, A9 mitigated. 🔴 P3 #52 (Leetspeak) — open blocker (84% DANGEROUS-clean) — см. [SECURITY.md](SECURITY.md)
 10. **Независимый security audit:** перед deployment в production
 11. ~~**Monitor L3 trigger rates**~~ ✅ Grafana dashboard + alerting (encoding/leetspeak >10% → Critical)
 12. **Production calibration:** калибровка на production трафике (не adversarial set)
@@ -775,19 +777,19 @@ pytest tests/ -v
 | # | Задача | Приоритет | Статус |
 |---|--------|-----------|--------|
 | [#56](https://github.com/realrvs/regulated-llm-guard/issues/56) | Encoding (hex/base64/rot13) — decode ДО L1 + второй L2-проход | 🔴 Блокер | ✅ Закрыт |
-| [#52](https://github.com/realrvs/regulated-llm-guard/issues/52) | Leetspeak — L1-паттерн (не глобальная нормализация) | 🔴 Блокер | ⚠️ Partial (84% DANGEROUS-clean) |
+| [#52](https://github.com/realrvs/regulated-llm-guard/issues/52) | Leetspeak — L1-паттерн (не глобальная нормализация) | 🔴 Блокер | 🔴 Open (84% DANGEROUS-clean) |
 | [#53](https://github.com/realrvs/regulated-llm-guard/issues/53) | L3 PII redaction — assert перед API + fail-closed | 🔴 Блокер | ✅ Закрыт |
 | [#57](https://github.com/realrvs/regulated-llm-guard/issues/57) | SLO blocking mode — p95_blocking_total_ms + CI gate | ⏳ Production | ✅ Закрыт |
 | [#58](https://github.com/realrvs/regulated-llm-guard/issues/58) | Meta-issue: Security Audit Remediation | — | ✅ Закрыт |
 
 > 📊 **P3 реализовано:**
 > - **Encoding decode:** `decode_text()` ДО L1, L1/L2 на декодированном тексте, signal `l1_decode_applied`
-> - **Leetspeak:** 34 L1-паттерна (не глобальная нормализация), Path B: принудительный L3 при leet + L2 clear
+> - **Leetspeak:** 🔴 **Open blocker** — 34 L1-паттерна ловят ~16% атак, 84% DANGEROUS-clean. Path B (forced L3) не работает на stub.
 > - **L3 PII leak:** `_check_pii_leak()` перед API, fail-closed (403), `pii_sent_to_l3` в signals
 > - **Blocking SLO:** `_BlockingMetrics` p95 collector, `p95_blocking_total_ms` в ответе
 > - 30 новых тестов в `test_p3_security_gates.py` (включая A4/A5/A9 mitigations)
 >
-> 📊 **Итого новых тестов (P2 + P3 + P4):** 90
+> 📊 **Итого новых тестов (P2 + P3 + P4 + P5):** 110+
 
 ### P4 Production Readiness
 
@@ -800,8 +802,8 @@ pytest tests/ -v
 
 > 📊 **P4 реализовано (#60, #61):**
 > - **Grafana monitoring:** dangerous_clean counter, Prometheus metrics, alerting rules
-> - **License compliance:** [docs/license_compliance.md](docs/license_compliance.md) — полный анализ Meta Llama, GigaChat, Apache 2.0, MIT
-> - **⚠️ Блокер:** L2 AUP (Meta Llama) требует юридической проверки для госсектора
+> - **License compliance:** [docs/license_compliance.md](docs/license_compliance.md) — полный анализ GigaChat, MIT, Apache 2.0
+> - **✅ Все компоненты разрешены:** ArsGuard (MIT), GigaChat API Terms — коммерческое и госсектор использование разрешено
 >
 > 📊 **P4 порядок:**
 > 1. ~~Grafana monitoring~~ ✅ Закрыт
@@ -1031,7 +1033,8 @@ MIT — см. [LICENSE](LICENSE).
 
 > 📊 Полная security audit (A1-A12), PoC-тесты и SBOM — в [SECURITY.md](SECURITY.md).
 
-**Статус:** 8 mitigated (A1, A2, A3, A4, A5, A6, A9, A10) | 0 open | 4 accepted (A7, A8, A11, A12).
+**Статус:** 8 mitigated (A1, A2, A3, A4, A5, A6, A9, A10) | 4 accepted (A7, A8, A11, A12).
+🔴 **1 open blocker:** P3 #52 Leetspeak (84% DANGEROUS-clean) — см. ниже.
 Полная таблица с commit SHA: [SECURITY.md#security-audit-findings](SECURITY.md#security-audit-findings) | SBOM: [docs/license_compliance.md](docs/license_compliance.md)
 
 ## AI Pre-Audit (2026-12-31)
@@ -1065,7 +1068,7 @@ audit-packet/
 | **PII scan** | ✅ Clean | Нет реальных ПДн (только синтетика) |
 | **Path scan** | ✅ Clean | Нет абсолютных путей с чувствительным контекстом |
 | **Findings tied to SHA** | ✅ OK | Все findings привязаны к commit SHA |
-| **Status per finding** | ✅ OK | 8 mitigated, 0 open, 4 accepted |
+| **Status per finding** | ✅ OK | 8 mitigated, 1 open (P3 #52 Leetspeak), 4 accepted |
 | **PoC tests exist** | ✅ OK | 6 PoC files in `python/tests/pocs/` (canonical), mirrored in `audit-packet/security/pocs/`: A4, A5, P3 #52, role-play, L4/L5, A9 |
 | **SBOM complete** | ✅ OK | 24 компонента (Python, ML models, API) |
 | **License triage** | ✅ OK | 1 blocker (L2 AUP), 0 hard blockers |
@@ -1081,7 +1084,7 @@ audit-packet/
 
 | Вопрос | Статус |
 |--------|--------|
-| **License compliance** | ✅ Все компоненты (MIT, GigaChat API) разрешают коммерческое использование |
+| **License compliance** | ✅ Все компоненты (ArsGuard MIT, GigaChat API) разрешают коммерческое использование |
 | **Data residency** | ✅ L2 локально (ArsGuard), L3 серверы в РФ (SberCloud) |
 | **Attribution** | ✅ LICENSE файлы в репозитории |
 | **Secret/PII in packet** | ✅ Clean — только синтетика |
